@@ -22,7 +22,7 @@ const appVersion = String(PKG.version || '1.0.0');
 const gitHash = getGitShortHash();
 // Deterministic per commit (no timestamp) to prevent false-positive SW updates on CI reruns
 const buildVersion = `${appVersion}-${gitHash}`;
-const notes = '新增專屬 Favicon、LINE/FB 社群分享預覽卡片，以及版本號自動更新與防斷裂自癒機制';
+const notes = '雙人模式全面升級為左右雙獨立 3D 魚池（支援大觸屏多點零撞手、各自衝分/同題搶答、4連擊浪花加速與平板上下面對面翻轉）';
 
 const swPath = path.join(DIST_DIR, 'sw.js');
 const htmlPath = path.join(DIST_DIR, 'index.html');

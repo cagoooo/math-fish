@@ -37,10 +37,11 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
             </p>
           </div>
           <div className="howto-item">
-            <h3>🎮 3. 電腦與觸控大屏操控</h3>
+            <h3>🎮 3. 教室大觸屏雙池與平板操控</h3>
             <ul>
-              <li><strong>單人挑戰 AI</strong>：滑鼠直接點魚、觸控點魚，或鍵盤 WASD／方向鍵＋空白鍵。</li>
-              <li><strong>雙人即時對戰</strong>：P1 用 <code>WASD + 空白鍵</code>，P2 用 <code>方向鍵 + Enter</code>；在教室觸控大屏上可直接點左／右半池搶魚，或開啟右下角「雙人手把」。</li>
+              <li><strong>單人挑戰 AI</strong>：滑鼠點魚、觸控點魚，或鍵盤 <code>WASD</code>／方向鍵＋空白鍵。</li>
+              <li><strong>雙人雙池對戰</strong>：大觸屏自動分成<strong>左池 P1／右池 P2 兩座獨立魚池</strong>，支援多點觸控同時點魚零撞手（鍵盤：P1 <code>WASD+空白鍵</code>、P2 <code>方向鍵+Enter</code>）。每達 4 連擊還會送對手 4 秒「🌊 夜市浪花加速」！</li>
+              <li><strong>平板平放面對面</strong>：直拿平板／手機自動變上下雙池，點中央「🔄 面對面」即可翻轉上方 P2 畫面 180°。</li>
             </ul>
           </div>
           <div className="howto-item">

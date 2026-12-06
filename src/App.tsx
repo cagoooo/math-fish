@@ -6,8 +6,10 @@ import {
   type MathConfig,
 } from './engine/mathGenerator';
 import type { AiDifficulty, BattleSnapshot, GameMode } from './game/FishPondEngine';
+import type { DuelQuestionRule } from './engine/dualRules';
 import { Lobby } from './components/Lobby';
 import { BattleStage } from './components/BattleStage';
+import { DualBattleStage } from './components/DualBattleStage';
 import { ResultModal } from './components/ResultModal';
 import { CharacterGalleryModal } from './components/CharacterGalleryModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
@@ -20,6 +22,7 @@ export const App: React.FC = () => {
   const [battleSeed, setBattleSeed] = useState(1);
 
   const [mode, setMode] = useState<GameMode>('ai');
+  const [duelRule, setDuelRule] = useState<DuelQuestionRule>('independent');
   const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>('normal');
   const [p1CharId, setP1CharId] = useState<CharacterId>('fish-captain');
   const [p2CharId, setP2CharId] = useState<CharacterId>('night-grandpa');
@@ -73,6 +76,8 @@ export const App: React.FC = () => {
           <Lobby
             mode={mode}
             onModeChange={setMode}
+            duelRule={duelRule}
+            onDuelRuleChange={setDuelRule}
             aiDifficulty={aiDifficulty}
             onAiDifficultyChange={setAiDifficulty}
             p1CharId={p1CharId}
@@ -92,6 +97,17 @@ export const App: React.FC = () => {
             onOpenHowTo={() => setShowHowTo(true)}
           />
         </>
+      ) : mode === 'duel' ? (
+        <DualBattleStage
+          key={battleSeed}
+          duelRule={duelRule}
+          mathConfig={mathConfig}
+          p1CharId={p1CharId}
+          p2CharId={p2CharId}
+          onFinish={handleFinish}
+          onExitToLobby={handleBackToLobby}
+          onRestart={startBattle}
+        />
       ) : (
         <BattleStage
           key={battleSeed}

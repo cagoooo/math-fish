@@ -19,12 +19,15 @@ import {
   type MathOperationsConfig,
 } from '../engine/mathGenerator';
 import type { AiDifficulty, GameMode } from '../game/FishPondEngine';
+import type { DuelQuestionRule } from '../engine/dualRules';
 import { CharacterPreview3D } from '../game/CharacterPreview3D';
 import { CharacterAvatar } from './CharacterAvatar';
 
 interface LobbyProps {
   mode: GameMode;
   onModeChange: (m: GameMode) => void;
+  duelRule: DuelQuestionRule;
+  onDuelRuleChange: (r: DuelQuestionRule) => void;
   aiDifficulty: AiDifficulty;
   onAiDifficultyChange: (d: AiDifficulty) => void;
   p1CharId: CharacterId;
@@ -55,6 +58,8 @@ const TABLES = [2, 3, 4, 5, 6, 7, 8, 9];
 export const Lobby: React.FC<LobbyProps> = ({
   mode,
   onModeChange,
+  duelRule,
+  onDuelRuleChange,
   aiDifficulty,
   onAiDifficultyChange,
   p1CharId,
@@ -177,11 +182,33 @@ export const Lobby: React.FC<LobbyProps> = ({
               >
                 <Users size={20} />
                 <div>
-                  <strong>雙人即時對戰</strong>
-                  <small>P1 WASD vs P2 方向鍵／大屏觸控</small>
+                  <strong>雙人雙池即時對戰</strong>
+                  <small>大觸屏左／右雙魚池零撞手，手機可上下翻轉</small>
                 </div>
               </button>
             </div>
+
+            {mode === 'duel' && (
+              <div className="sub-row">
+                <span className="sub-label">雙池出題節奏：</span>
+                <div className="seg-group">
+                  <button
+                    type="button"
+                    className={`seg-btn ${duelRule === 'independent' ? 'is-active' : ''}`}
+                    onClick={() => onDuelRuleChange('independent')}
+                  >
+                    🎯 各自衝分（推薦・4連擊送浪花加速）
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${duelRule === 'race' ? 'is-active' : ''}`}
+                    onClick={() => onDuelRuleChange('race')}
+                  >
+                    ⚡ 同題搶答（雙池同步競速）
+                  </button>
+                </div>
+              </div>
+            )}
 
             {mode === 'ai' && (
               <div className="sub-row">

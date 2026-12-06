@@ -2150,3 +2150,306 @@ button {
   color: #cbd5e1;
   font-size: 0.94rem;
 }
+
+/* ==================== DUAL INDEPENDENT 3D PONDS STAGE ==================== */
+.dual-battle-root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #090e1c;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.dual-grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.dual-pane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  transition: box-shadow 0.25s;
+}
+
+.dual-pane.is-wave-rushed {
+  box-shadow: inset 0 0 0 4px #fbbf24, inset 0 0 42px rgba(251, 191, 36, 0.35);
+}
+
+.dual-pane.is-flipped-180 {
+  transform: rotate(180deg);
+}
+
+.dual-pond-host {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.dual-pane-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+}
+
+.dual-pane-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dual-player-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 2px solid var(--p-color, #38bdf8);
+  backdrop-filter: blur(8px);
+}
+
+.dual-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+
+.dual-player-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.dual-lantern {
+  text-align: center;
+  padding: 8px 14px 10px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(153, 27, 27, 0.94), rgba(127, 29, 29, 0.96));
+  border: 2.5px solid #fbbf24;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.dual-lantern.is-urgent {
+  animation: pulse-urgent 0.75s infinite alternate;
+}
+
+.dual-lantern-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.wave-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.92);
+  color: #451a03;
+}
+
+.dual-question-text {
+  font-size: clamp(1.35rem, 2.3vw, 2.15rem);
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.03em;
+  text-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.dual-feedback-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-top: auto;
+  margin-bottom: 8px;
+}
+
+.dual-pane-foot {
+  display: flex;
+  justify-content: center;
+}
+
+.dual-pane-foot span {
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.76rem;
+  color: #e2e8f0;
+}
+
+/* Shimen Night Market Center Divider */
+.dual-divider {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 6px;
+  background: linear-gradient(180deg, #7f1d1d 0%, #451a03 50%, #7f1d1d 100%);
+  border-left: 3px solid #fbbf24;
+  border-right: 3px solid #fbbf24;
+  box-shadow: 0 0 28px rgba(0, 0, 0, 0.65);
+}
+
+.dual-center-timer {
+  text-align: center;
+  padding: 10px 6px;
+  width: 100%;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px solid #fbbf24;
+}
+
+.dual-center-timer.is-urgent {
+  border-color: #ef4444;
+  animation: pulse-urgent 0.75s infinite alternate;
+}
+
+.dual-rule-tag {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #fde68a;
+  margin-bottom: 4px;
+}
+
+.dual-center-timer strong {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.dual-center-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  align-items: center;
+}
+
+.dual-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+  background: rgba(15, 23, 42, 0.88);
+  color: #fef3c7;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.dual-ctrl-btn.is-active {
+  background: #f59e0b;
+  color: #451a03;
+  border-color: #fef08a;
+}
+
+/* Portrait Tablet & Phone: Automatic Top/Bottom Split + Tabletop Face-to-Face Flip */
+@media (max-width: 820px), (orientation: portrait) and (max-width: 1024px) {
+  .dual-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 54px minmax(0, 1fr);
+  }
+  .dual-pane--p2 {
+    order: -1;
+  }
+  .dual-divider {
+    order: 0;
+    flex-direction: row;
+    padding: 6px 10px;
+    border-left: none;
+    border-right: none;
+    border-top: 2.5px solid #fbbf24;
+    border-bottom: 2.5px solid #fbbf24;
+    background: linear-gradient(90deg, #7f1d1d 0%, #451a03 50%, #7f1d1d 100%);
+  }
+  .dual-pane--p1 {
+    order: 1;
+  }
+  .dual-center-timer {
+    width: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+  }
+  .dual-rule-tag {
+    margin-bottom: 0;
+    font-size: 0.72rem;
+  }
+  .dual-center-timer strong {
+    font-size: 0.96rem;
+  }
+  .dual-center-controls {
+    flex-direction: row;
+    width: auto;
+    gap: 6px;
+  }
+  .dual-ctrl-btn {
+    width: auto;
+    padding: 7px 10px;
+    white-space: nowrap;
+  }
+  .dual-pane-overlay {
+    padding: 6px 8px;
+  }
+  .dual-pane-header {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    gap: 6px;
+    align-items: stretch;
+  }
+  .dual-player-chip {
+    padding: 5px 7px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .dual-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .dual-lantern {
+    padding: 5px 8px;
+    border-radius: 12px;
+    border-width: 2px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .dual-question-text {
+    font-size: clamp(1.05rem, 4.4vw, 1.38rem);
+  }
+  .dual-pane-foot {
+    display: none;
+  }
+}
