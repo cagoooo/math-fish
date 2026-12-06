@@ -13,6 +13,7 @@ import { buildDiagnostics } from '../engine/scoring';
 import type { BattleSnapshot, GameMode } from '../game/FishPondEngine';
 import { submitLeaderboardScore } from '../services/leaderboard';
 import { maskName } from '../utils/maskName';
+import { CharacterAvatar } from './CharacterAvatar';
 
 interface ResultModalProps {
   snapshot: BattleSnapshot;
@@ -95,7 +96,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         {/* Scoreboard Comparison */}
         <div className="versus-row">
           <div className={`versus-card ${snapshot.p1.score >= snapshot.p2.score ? 'is-winner' : ''}`}>
-            <img src={p1Char.sheetImage} alt={p1Char.name} className="versus-avatar" />
+            <CharacterAvatar sheetImage={p1Char.sheetImage} name={p1Char.name} className="versus-avatar" />
             <div>
               <span className="player-tag player-tag--p1">P1・{p1Char.name}</span>
               <div className="versus-score">{snapshot.p1.score} 分</div>
@@ -108,7 +109,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           <div className="vs-badge">VS</div>
 
           <div className={`versus-card ${snapshot.p2.score > snapshot.p1.score ? 'is-winner' : ''}`}>
-            <img src={p2Char.sheetImage} alt={p2Char.name} className="versus-avatar" />
+            <CharacterAvatar sheetImage={p2Char.sheetImage} name={p2Char.name} className="versus-avatar" />
             <div>
               <span className="player-tag player-tag--p2">
                 {mode === 'ai' ? 'AI' : 'P2'}・{p2Char.name}

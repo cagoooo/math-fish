@@ -20,6 +20,7 @@ import {
 } from '../engine/mathGenerator';
 import type { AiDifficulty, GameMode } from '../game/FishPondEngine';
 import { CharacterPreview3D } from '../game/CharacterPreview3D';
+import { CharacterAvatar } from './CharacterAvatar';
 
 interface LobbyProps {
   mode: GameMode;
@@ -236,7 +237,7 @@ export const Lobby: React.FC<LobbyProps> = ({
                       style={{ '--hero-accent': c.themeColor } as React.CSSProperties}
                       onClick={() => onP1CharChange(c.id)}
                     >
-                      <img src={c.sheetImage} alt={c.name} className="hero-tile__thumb" />
+                      <CharacterAvatar sheetImage={c.sheetImage} name={c.name} className="hero-tile__thumb" />
                       <div className="hero-tile__meta">
                         <strong>{c.name}</strong>
                         <span>{c.passiveTitle}</span>
@@ -270,7 +271,7 @@ export const Lobby: React.FC<LobbyProps> = ({
                     style={{ '--hero-accent': c.themeColor } as React.CSSProperties}
                     onClick={() => onP2CharChange(c.id)}
                   >
-                    <img src={c.sheetImage} alt={c.name} className="p2-chip__img" />
+                    <CharacterAvatar sheetImage={c.sheetImage} name={c.name} className="p2-chip__img" />
                     <span>{c.name}</span>
                   </button>
                 ))}

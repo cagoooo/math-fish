@@ -19,6 +19,7 @@ import {
   type GameMode,
 } from '../game/FishPondEngine';
 import { soundEngine } from '../audio/soundEngine';
+import { CharacterAvatar } from './CharacterAvatar';
 
 interface BattleStageProps {
   mode: GameMode;
@@ -108,14 +109,14 @@ export const BattleStage: React.FC<BattleStageProps> = ({
           <div className="hud-top">
             {/* P1 Status */}
             <div className="player-hud player-hud--p1" style={{ '--p-color': p1Char.themeColor } as React.CSSProperties}>
-              <img src={p1Char.sheetImage} alt={p1Char.name} className="hud-avatar" />
+              <CharacterAvatar sheetImage={p1Char.sheetImage} name={p1Char.name} className="hud-avatar" />
               <div className="hud-info">
                 <div className="hud-name-row">
                   <span className="hud-tag">P1</span>
-                  <strong>{p1Char.name}</strong>
+                  <strong className="hud-char-name">{p1Char.name}</strong>
                   {snap.p1.combo >= 2 && (
                     <span className="combo-pill">
-                      <Flame size={13} /> {snap.p1.combo}連擊
+                      <Flame size={12} /> {snap.p1.combo}x
                     </span>
                   )}
                 </div>
@@ -123,7 +124,7 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                   <span className="hud-score">{snap.p1.score}</span>
                   <div className="net-hp-bar">
                     {snap.p1CooldownSec > 0 ? (
-                      <span className="cooldown-text">換網中 {snap.p1CooldownSec.toFixed(1)}s</span>
+                      <span className="cooldown-text">換網 {snap.p1CooldownSec.toFixed(1)}s</span>
                     ) : (
                       renderHearts(snap.p1.netHp, snap.p1.maxNetHp)
                     )}
@@ -139,7 +140,7 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                 <span className="timer-pill">⏱ {formatTime(snap.timeLeftSec)}</span>
                 {snap.freezeRemainingSec > 0 && (
                   <span className="freeze-pill">
-                    <Snowflake size={14} /> 冰凍 {snap.freezeRemainingSec.toFixed(1)}s
+                    <Snowflake size={13} /> 冰凍 {snap.freezeRemainingSec.toFixed(1)}s
                   </span>
                 )}
               </div>
@@ -152,16 +153,16 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                 <div className="hud-name-row hud-name-row--right">
                   {snap.p2.combo >= 2 && (
                     <span className="combo-pill">
-                      <Flame size={13} /> {snap.p2.combo}連擊
+                      <Flame size={12} /> {snap.p2.combo}x
                     </span>
                   )}
-                  <strong>{p2Char.name}</strong>
+                  <strong className="hud-char-name">{p2Char.name}</strong>
                   <span className="hud-tag hud-tag--p2">{mode === 'ai' ? 'AI' : 'P2'}</span>
                 </div>
                 <div className="hud-score-row hud-score-row--right">
                   <div className="net-hp-bar">
                     {snap.p2CooldownSec > 0 ? (
-                      <span className="cooldown-text">換網中 {snap.p2CooldownSec.toFixed(1)}s</span>
+                      <span className="cooldown-text">換網 {snap.p2CooldownSec.toFixed(1)}s</span>
                     ) : (
                       renderHearts(snap.p2.netHp, snap.p2.maxNetHp)
                     )}
@@ -169,7 +170,7 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                   <span className="hud-score">{snap.p2.score}</span>
                 </div>
               </div>
-              <img src={p2Char.sheetImage} alt={p2Char.name} className="hud-avatar" />
+              <CharacterAvatar sheetImage={p2Char.sheetImage} name={p2Char.name} className="hud-avatar" />
             </div>
           </div>
 
@@ -188,11 +189,18 @@ export const BattleStage: React.FC<BattleStageProps> = ({
 
           {/* Bottom Controls & Utility Bar */}
           <div className="hud-bottom-bar">
-            <div className="controls-hint">
+            <div className="controls-hint controls-hint--desktop">
               {mode === 'ai' ? (
-                <span>🖱️ 滑鼠移動點魚撈取 ／ ⌨️ WASD 或方向鍵 + 空白鍵 ／ 📱 直接點魚</span>
+                <span>🖱️ 滑鼠點魚撈取 ／ ⌨️ WASD 或方向鍵 + 空白鍵 ／ 📱 直接點魚</span>
               ) : (
-                <span>⌨️ P1：WASD + 空白鍵 ｜ P2：方向鍵 + Enter ｜ 📱 觸控大屏可直接點擊左/右半池魚</span>
+                <span>⌨️ P1：WASD + 空白鍵 ｜ P2：方向鍵 + Enter ｜ 📱 觸控可直接點左/右半池魚</span>
+              )}
+            </div>
+            <div className="controls-hint controls-hint--mobile">
+              {mode === 'ai' ? (
+                <span>👆 直接點魚就能撈！</span>
+              ) : (
+                <span>👆 點左/右半池搶魚</span>
               )}
             </div>
             <div className="hud-actions">

@@ -146,9 +146,8 @@ export class FishPondEngine {
     const w = Math.max(320, opts.container.clientWidth || window.innerWidth);
     const h = Math.max(240, opts.container.clientHeight || window.innerHeight);
 
-    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 80);
-    this.camera.position.set(0, 10.6, 8.6);
-    this.camera.lookAt(0, 0, 0.25);
+    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 100);
+    this.updateCameraForViewport(w, h);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -168,6 +167,46 @@ export class FishPondEngine {
     void this.loadAssetsAndSpawn();
     this.emitSnapshot(true);
     this.loop(performance.now());
+  }
+
+  private isPortraitViewport(): boolean {
+    const w = this.opts.container.clientWidth || window.innerWidth;
+    const h = this.opts.container.clientHeight || window.innerHeight;
+    return w / Math.max(1, h) < 0.85;
+  }
+
+  /**
+   * Dynamically frames the full Shimen wooden fish pond across desktop, tablet,
+   * and portrait mobile phones so no fish ever gets clipped off left/right edges!
+   */
+  private updateCameraForViewport(w: number, h: number): void {
+    const aspect = Math.max(0.38, w / Math.max(1, h));
+    const portrait = aspect < 0.85;
+    this.camera.aspect = aspect;
+    this.camera.fov = portrait ? 46 : 44;
+    this.camera.updateProjectionMatrix();
+
+    if (portrait) {
+      // Required camera distance so full pond width (~12.4 units) fits comfortably inside narrow mobile viewport
+      const targetVisibleWidth = POND_HALF_W * 2 + 1.85;
+      const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+      const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+      const distNeeded = targetVisibleWidth / (2 * Math.tan(hFovRad / 2));
+      const clampedDist = THREE.MathUtils.clamp(distNeeded, 15.5, 25.5);
+
+      // Steep top-down angle maximizes playable pond visibility between top HUD & bottom bar
+      this.camera.position.set(0, clampedDist * 0.92, clampedDist * 0.40);
+      // Shift lookAt slightly toward -Z so pond sits cleanly centered below the top HUD
+      this.camera.lookAt(0, 0, -0.55);
+    } else if (aspect < 1.25) {
+      // Square / tablet viewport
+      this.camera.position.set(0, 12.2, 9.6);
+      this.camera.lookAt(0, 0, 0.1);
+    } else {
+      // Wide desktop / classroom interactive whiteboard
+      this.camera.position.set(0, 10.6, 8.6);
+      this.camera.lookAt(0, 0, 0.25);
+    }
   }
 
   private buildEnvironment(): void {
@@ -433,7 +472,8 @@ export class FishPondEngine {
     tex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(1.55, 0.88, 1);
+    const portrait = this.isPortraitViewport();
+    sprite.scale.set(portrait ? 1.28 : 1.55, portrait ? 0.72 : 0.88, 1);
     sprite.renderOrder = 20;
     return sprite;
   }
@@ -622,10 +662,10 @@ export class FishPondEngine {
     if (this.opts.mode !== 'ai') return;
     const cfg =
       this.opts.aiDifficulty === 'easy'
-        ? { minThink: 2.3, maxThink: 3.6, acc: 0.72 }
+        ? { minThink: 2.8, maxThink: 4.3, acc: 0.68 }
         : this.opts.aiDifficulty === 'hard'
-          ? { minThink: 0.9, maxThink: 1.6, acc: 0.93 }
-          : { minThink: 1.5, maxThink: 2.4, acc: 0.84 };
+          ? { minThink: 1.2, maxThink: 2.1, acc: 0.90 }
+          : { minThink: 2.0, maxThink: 3.3, acc: 0.80 };
 
     this.aiThinkTimer = cfg.minThink + Math.random() * (cfg.maxThink - cfg.minThink);
     this.aiWantsCorrect = Math.random() < cfg.acc;
@@ -875,9 +915,14 @@ export class FishPondEngine {
     if (this.disposed) return;
     const w = Math.max(320, this.opts.container.clientWidth || window.innerWidth);
     const h = Math.max(240, this.opts.container.clientHeight || window.innerHeight);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.updateCameraForViewport(w, h);
     this.renderer.setSize(w, h);
+
+    // Keep fish number sprites neatly scaled after orientation change
+    const portrait = this.isPortraitViewport();
+    for (const f of this.fishes) {
+      f.labelSprite.scale.set(portrait ? 1.28 : 1.55, portrait ? 0.72 : 0.88, 1);
+    }
   };
 
   private bindEvents(): void {
@@ -981,6 +1026,20 @@ export class FishPondEngine {
 
       f.pos.x += f.vel.x * dt * speedFactor;
       f.pos.z += f.vel.z * dt * speedFactor;
+
+      // Gentle separation force so fish number labels don't pile on top of each other on small screens
+      for (const other of this.fishes) {
+        if (!other.alive || other.id === f.id) continue;
+        const dx = f.pos.x - other.pos.x;
+        const dz = f.pos.z - other.pos.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > 0.001 && distSq < 2.25) {
+          const dist = Math.sqrt(distSq);
+          const push = ((1.5 - dist) / 1.5) * 1.6 * dt;
+          f.pos.x += (dx / dist) * push;
+          f.pos.z += (dz / dist) * push;
+        }
+      }
 
       // Soft bounce inside wooden pond borders
       const boundX = POND_HALF_W - 0.55;
