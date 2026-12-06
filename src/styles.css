@@ -1988,3 +1988,165 @@ button {
     height: 40px;
   }
 }
+
+/* ==================== SW UPDATE FLOATING CARD (Night Market 3D Tactile) ==================== */
+.sw-update-card {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 9990;
+  width: min(460px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #16213e 0%, #0f172a 100%);
+  border: 2px solid #fbbf24;
+  box-shadow: 0 6px 0 #b45309, 0 22px 46px rgba(0, 0, 0, 0.6);
+  color: #f8fafc;
+}
+
+.sw-update-card__sticker {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  background: #ef4444;
+  border: 1.5px solid #fde047;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  transform: rotate(-4deg);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.sw-update-card__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #451a03;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 3px 0 #b45309;
+}
+
+.sw-update-card__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.sw-update-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.95rem;
+  color: #fef3c7;
+}
+
+.sw-update-card__ver {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+.sw-update-card__desc {
+  margin: 3px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.sw-update-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sw-update-card__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fde047, #f97316);
+  color: #451a03;
+  font-size: 0.86rem;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 #9a3412;
+  transition: transform 0.12s;
+}
+
+.sw-update-card__btn:active {
+  transform: translateY(2px);
+}
+
+.sw-update-card__btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.sw-update-card__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+}
+
+.spin-icon {
+  animation: spin360 0.85s linear infinite;
+}
+
+@keyframes spin360 {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.fallback-screen {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: #0c1222;
+}
+
+.fallback-card {
+  width: min(420px, 94vw);
+  text-align: center;
+  background: #0f172a;
+  border: 2px solid #fbbf24;
+  border-radius: 20px;
+  padding: 26px 22px;
+  color: #f8fafc;
+}
+
+.fallback-card h2 {
+  margin: 0 0 8px;
+  color: #fef3c7;
+}
+
+.fallback-card p {
+  margin: 0 0 18px;
+  color: #cbd5e1;
+  font-size: 0.94rem;
+}

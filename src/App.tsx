@@ -13,6 +13,7 @@ import { CharacterGalleryModal } from './components/CharacterGalleryModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { HowToPlayModal } from './components/HowToPlayModal';
 import { SiteFooter } from './components/SiteFooter';
+import { SwUpdateToast } from './components/SwUpdateToast';
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<'lobby' | 'battle'>('lobby');
@@ -128,6 +129,8 @@ export const App: React.FC = () => {
 
       {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
       {showHowTo && <HowToPlayModal onClose={() => setShowHowTo(false)} />}
+
+      <SwUpdateToast suppressDuringBattle={screen === 'battle'} />
     </div>
   );
 };

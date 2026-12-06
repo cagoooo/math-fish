@@ -1,14 +1,15 @@
 {
   "name": "math-fish",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/stamp-version.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "assets:brand": "node scripts/generate-brand-assets.mjs",
     "assets:ai": "node scripts/generate_ai_assets.mjs",
     "assets:blender": "\"C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe\" --background --python scripts/build_blender_assets.py"
   },

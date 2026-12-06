@@ -47,6 +47,15 @@ jobs:
           VITE_FIREBASE_DATABASE_ID: math-fish
         run: npm run build
 
+      - name: Verify build sentinels stamped
+        run: |
+          test -f dist/version.json
+          test -f dist/sw.js
+          test -f dist/og-preview.png
+          ! grep -q '__BUILD_VERSION__' dist/sw.js
+          ! grep -q '__PAGE_BUILD_VERSION__' dist/index.html
+          cat dist/version.json
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
