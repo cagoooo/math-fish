@@ -16,6 +16,7 @@ import { LeaderboardModal } from './components/LeaderboardModal';
 import { HowToPlayModal } from './components/HowToPlayModal';
 import { SiteFooter } from './components/SiteFooter';
 import { SwUpdateToast } from './components/SwUpdateToast';
+import { soundEngine } from './audio/soundEngine';
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<'lobby' | 'battle'>('lobby');
@@ -34,6 +35,10 @@ export const App: React.FC = () => {
   const [showHowTo, setShowHowTo] = useState(false);
 
   const startBattle = useCallback(() => {
+    // Synchronously unlock iOS/Android audio & start a random Pixabay BGM inside click gesture
+    soundEngine.unlock();
+    soundEngine.playClick();
+    soundEngine.startRandomBgm();
     setFinalSnapshot(null);
     setBattleSeed((s) => s + 1);
     setScreen('battle');
@@ -45,6 +50,9 @@ export const App: React.FC = () => {
 
   const handleTrainWeakness = useCallback(
     (weakCat: MathCategory) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      soundEngine.startRandomBgm();
       setMathConfig((prev) => ({
         ...prev,
         gradePreset: 'custom',
@@ -65,6 +73,8 @@ export const App: React.FC = () => {
   );
 
   const handleBackToLobby = useCallback(() => {
+    soundEngine.stopBgm();
+    soundEngine.playClick();
     setFinalSnapshot(null);
     setScreen('lobby');
   }, []);

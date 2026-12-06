@@ -3,6 +3,7 @@ import {
   Flame,
   Gamepad2,
   Home,
+  Music,
   Pause,
   Play,
   RotateCcw,
@@ -46,7 +47,15 @@ export const BattleStage: React.FC<BattleStageProps> = ({
   const engineRef = useRef<FishPondEngine | null>(null);
   const [snap, setSnap] = useState<BattleSnapshot | null>(null);
   const [muted, setMuted] = useState(soundEngine.isMuted());
+  const [bgmTrack, setBgmTrack] = useState(() => soundEngine.getCurrentBgmTrack());
   const [showTouchPad, setShowTouchPad] = useState(false);
+
+  useEffect(() => {
+    return soundEngine.subscribe(() => {
+      setMuted(soundEngine.isMuted());
+      setBgmTrack(soundEngine.getCurrentBgmTrack());
+    });
+  }, []);
 
   const p1Char = getCharacterById(p1CharId);
   const p2Char = getCharacterById(p2CharId);
@@ -77,6 +86,12 @@ export const BattleStage: React.FC<BattleStageProps> = ({
 
   const toggleMute = () => {
     setMuted(soundEngine.toggleMute());
+  };
+
+  const nextRandomBgm = () => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    setBgmTrack(soundEngine.startRandomBgm());
   };
 
   const formatTime = (sec: number) => {
@@ -214,6 +229,15 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                   <Gamepad2 size={17} /> 雙人手把
                 </button>
               )}
+              <button
+                type="button"
+                className="hud-btn"
+                onClick={nextRandomBgm}
+                title={bgmTrack ? `目前曲目：${bgmTrack.title}（點此隨機換歌）` : '隨機切換 BGM'}
+                aria-label="隨機切換背景音樂"
+              >
+                <Music size={16} /> <span className="bgm-label">{bgmTrack?.title ?? '換音樂'}</span>
+              </button>
               <button type="button" className="hud-btn" onClick={toggleMute} aria-label="靜音切換">
                 {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
               </button>

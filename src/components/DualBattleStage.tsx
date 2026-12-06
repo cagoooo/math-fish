@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Flame,
   Home,
+  Music,
   Pause,
   Play,
   RotateCcw,
@@ -59,7 +60,15 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
   const [paused, setPaused] = useState(false);
   const [finished, setFinished] = useState(false);
   const [muted, setMuted] = useState(soundEngine.isMuted());
+  const [bgmTrack, setBgmTrack] = useState(() => soundEngine.getCurrentBgmTrack());
   const [flipP2Tabletop, setFlipP2Tabletop] = useState(false);
+
+  useEffect(() => {
+    return soundEngine.subscribe(() => {
+      setMuted(soundEngine.isMuted());
+      setBgmTrack(soundEngine.getCurrentBgmTrack());
+    });
+  }, []);
 
   const pausedRef = useRef(false);
   const finishedRef = useRef(false);
@@ -183,6 +192,12 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
     setMuted(soundEngine.toggleMute());
   };
 
+  const nextRandomBgm = () => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    setBgmTrack(soundEngine.startRandomBgm());
+  };
+
   const formatTime = (sec: number) => {
     const s = Math.ceil(sec);
     const m = Math.floor(s / 60);
@@ -302,6 +317,15 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
               title="平板平放桌面對決時，旋轉上方 P2 畫面 180°"
             >
               <RotateCw size={15} /> <span>面對面</span>
+            </button>
+            <button
+              type="button"
+              className="dual-ctrl-btn"
+              onClick={nextRandomBgm}
+              title={bgmTrack ? `目前背景音樂：${bgmTrack.title}（點此隨機換歌）` : '隨機換 BGM'}
+              aria-label="隨機切換背景音樂"
+            >
+              <Music size={15} />
             </button>
             <button type="button" className="dual-ctrl-btn" onClick={toggleMute} aria-label="靜音切換">
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}

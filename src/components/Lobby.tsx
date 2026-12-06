@@ -22,6 +22,7 @@ import type { AiDifficulty, GameMode } from '../game/FishPondEngine';
 import type { DuelQuestionRule } from '../engine/dualRules';
 import { CharacterPreview3D } from '../game/CharacterPreview3D';
 import { CharacterAvatar } from './CharacterAvatar';
+import { soundEngine } from '../audio/soundEngine';
 
 interface LobbyProps {
   mode: GameMode;
@@ -94,6 +95,7 @@ export const Lobby: React.FC<LobbyProps> = ({
   }, [p1Char.glbPath]);
 
   const applyPreset = (preset: Exclude<GradePreset, 'custom'>) => {
+    soundEngine.playClick();
     onMathConfigChange({
       ...DEFAULT_PRESETS[preset],
       durationSec: mathConfig.durationSec,
@@ -104,6 +106,7 @@ export const Lobby: React.FC<LobbyProps> = ({
     const nextOps = { ...mathConfig.operations, [key]: !mathConfig.operations[key] };
     // Ensure at least one operation remains checked
     if (!Object.values(nextOps).some(Boolean)) return;
+    soundEngine.playClick();
     onMathConfigChange({ ...mathConfig, gradePreset: 'custom', operations: nextOps });
   };
 
@@ -167,7 +170,10 @@ export const Lobby: React.FC<LobbyProps> = ({
               <button
                 type="button"
                 className={`mode-btn ${mode === 'ai' ? 'is-active' : ''}`}
-                onClick={() => onModeChange('ai')}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onModeChange('ai');
+                }}
               >
                 <Bot size={20} />
                 <div>
@@ -178,7 +184,10 @@ export const Lobby: React.FC<LobbyProps> = ({
               <button
                 type="button"
                 className={`mode-btn ${mode === 'duel' ? 'is-active' : ''}`}
-                onClick={() => onModeChange('duel')}
+                onClick={() => {
+                  soundEngine.playClick();
+                  onModeChange('duel');
+                }}
               >
                 <Users size={20} />
                 <div>
@@ -262,7 +271,10 @@ export const Lobby: React.FC<LobbyProps> = ({
                       data-hero-p1={c.id}
                       className={`hero-tile ${p1CharId === c.id ? 'is-selected' : ''}`}
                       style={{ '--hero-accent': c.themeColor } as React.CSSProperties}
-                      onClick={() => onP1CharChange(c.id)}
+                      onClick={() => {
+                        soundEngine.playClick();
+                        onP1CharChange(c.id);
+                      }}
                     >
                       <CharacterAvatar sheetImage={c.sheetImage} name={c.name} className="hero-tile__thumb" />
                       <div className="hero-tile__meta">
@@ -296,7 +308,10 @@ export const Lobby: React.FC<LobbyProps> = ({
                     data-hero-p2={c.id}
                     className={`p2-chip ${p2CharId === c.id ? 'is-selected' : ''}`}
                     style={{ '--hero-accent': c.themeColor } as React.CSSProperties}
-                    onClick={() => onP2CharChange(c.id)}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onP2CharChange(c.id);
+                    }}
                   >
                     <CharacterAvatar sheetImage={c.sheetImage} name={c.name} className="p2-chip__img" />
                     <span>{c.name}</span>

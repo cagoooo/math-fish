@@ -1979,6 +1979,9 @@ button {
   .hud-avatar {
     display: none;
   }
+  .bgm-label {
+    display: none;
+  }
   .hero-tile {
     padding: 6px;
     gap: 6px;

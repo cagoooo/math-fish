@@ -42,6 +42,8 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  // Never intercept Range requests (iOS Safari MP3 audio streaming uses HTTP 206 Range)
+  if (req.headers && req.headers.has('range')) return;
 
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;

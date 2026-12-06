@@ -1,12 +1,148 @@
+/**
+ * 《數學×活魚大作戰》真實音檔＋手機友善音訊引擎
+ *
+ * Audio Assets Attribution (Pixabay Content License):
+ * - BGM 1: "Kawaii Dance - Upbeat Japan Anime EDM" by FASSounds
+ *          https://pixabay.com/music/upbeat-kawaii-dance-upbeat-japan-anime-edm-242104/
+ * - BGM 2: "Fun Happy Ukulele" by PaulYudin
+ *          https://pixabay.com/music/happy-childrens-tunes-fun-happy-ukulele-113443/
+ * - BGM 3: "Arcade Fun" by The_Mountain
+ *          https://pixabay.com/music/happy-childrens-tunes-arcade-fun-153642/
+ * - SFX click:    "Marimba Bloop 2" by floraphonic
+ * - SFX splash:   "Water Splash" by Universfield
+ * - SFX correct:  "Retro coin 4" by Driken5482
+ * - SFX golden:   "Cute Level Up 3" by floraphonic
+ * - SFX wrong:    "Wrong buzzer - single" by eritnhut1992
+ * - SFX netBreak: "Paper Rip Fast" by TanwerAman
+ * - SFX powerUp:  "power up (Type 1)" by RibhavAgrawal
+ * - SFX victory:  "Victory Fanfare" by Universfield
+ */
+
+export type SfxKind =
+  | 'click'
+  | 'splash'
+  | 'correct'
+  | 'golden'
+  | 'wrong'
+  | 'netBreak'
+  | 'powerUp'
+  | 'victory';
+
+export interface BgmTrack {
+  id: string;
+  title: string;
+  author: string;
+  file: string;
+}
+
+export const BGM_TRACKS: BgmTrack[] = [
+  {
+    id: 'festival-1',
+    title: '夜市祭典電音',
+    author: 'FASSounds',
+    file: './audio/bgm/bgm_festival_1.mp3',
+  },
+  {
+    id: 'festival-2',
+    title: '陽光烏克麗麗',
+    author: 'PaulYudin',
+    file: './audio/bgm/bgm_festival_2.mp3',
+  },
+  {
+    id: 'festival-3',
+    title: '歡樂街機派對',
+    author: 'The_Mountain',
+    file: './audio/bgm/bgm_festival_3.mp3',
+  },
+];
+
+const SFX_FILES: Record<SfxKind, string> = {
+  click: './audio/sfx/click.mp3',
+  splash: './audio/sfx/splash.mp3',
+  correct: './audio/sfx/correct.mp3',
+  golden: './audio/sfx/golden.mp3',
+  wrong: './audio/sfx/wrong.mp3',
+  netBreak: './audio/sfx/netBreak.mp3',
+  powerUp: './audio/sfx/powerUp.mp3',
+  victory: './audio/sfx/victory.mp3',
+};
+
+const SFX_VOLUMES: Record<SfxKind, number> = {
+  click: 0.52,
+  splash: 0.58,
+  correct: 0.68,
+  golden: 0.72,
+  wrong: 0.6,
+  netBreak: 0.68,
+  powerUp: 0.68,
+  victory: 0.72,
+};
+
+const BGM_TARGET_VOLUME = 0.28;
+const POOL_SIZE = 3;
+
+export function pickRandomBgmIndex(total: number, excludeIndex: number): number {
+  if (total <= 1) return 0;
+  const candidates: number[] = [];
+  for (let i = 0; i < total; i++) {
+    if (i !== excludeIndex) candidates.push(i);
+  }
+  return candidates[Math.floor(Math.random() * candidates.length)] ?? 0;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
+  private sfxPool: Partial<Record<SfxKind, HTMLAudioElement[]>> = {};
+  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmFadeTimer: number | null = null;
+  private currentBgmIndex = -1;
+  private bgmEnabled = true;
+  private bgmDesiredPlaying = false;
   private muted = false;
+  private unlocked = false;
+  private listeners = new Set<() => void>();
+
+  constructor() {
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      // Unlock iOS/Android audio hardware on the very first user gesture
+      const onFirstGesture = () => {
+        this.unlock();
+        if (this.bgmDesiredPlaying && this.bgmEnabled && !this.muted) {
+          this.resumeBgmIfNeeded();
+        }
+      };
+      window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+      window.addEventListener('touchstart', onFirstGesture, { passive: true });
+      window.addEventListener('keydown', onFirstGesture, { passive: true });
+
+      // Pause BGM cleanly when mobile browser goes to background, resume on return
+      document.addEventListener('visibilitychange', () => {
+        if (!this.bgmAudio) return;
+        if (document.visibilityState === 'hidden') {
+          this.bgmAudio.pause();
+        } else if (this.bgmDesiredPlaying && this.bgmEnabled && !this.muted) {
+          this.bgmAudio.play().catch(() => {});
+        }
+      });
+    }
+  }
+
+  public subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private notify(): void {
+    this.listeners.forEach((fn) => fn());
+  }
 
   private ensureContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (typeof window === 'undefined') return null;
     try {
       if (!this.ctx) {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) this.ctx = new AudioCtx();
       }
       if (this.ctx && this.ctx.state === 'suspended') {
@@ -18,92 +154,285 @@ class SoundEngine {
     }
   }
 
-  public isMuted(): boolean {
-    return this.muted;
+  /**
+   * 同步在手機觸控／點擊事件中喚醒 iOS Safari & Android 音訊通道並預載音效池。
+   */
+  public unlock(): void {
+    if (typeof window === 'undefined') return;
+    const ctx = this.ensureContext();
+    if (ctx && !this.unlocked) {
+      try {
+        // 1-sample silent buffer unlocks iOS Web Audio reliably
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (!this.unlocked && typeof Audio !== 'undefined') {
+      this.unlocked = true;
+      // Pre-warm one Audio element per SFX kind for crisp zero-lag mobile playback
+      (Object.keys(SFX_FILES) as SfxKind[]).forEach((kind) => {
+        if (!this.sfxPool[kind]) {
+          const a = this.createAudioElement(SFX_FILES[kind]);
+          this.sfxPool[kind] = [a];
+        }
+      });
+    }
   }
 
-  public setMuted(val: boolean): void {
-    this.muted = val;
+  private createAudioElement(src: string): HTMLAudioElement {
+    const a = new Audio(src);
+    a.preload = 'auto';
+    // Prevent iOS fullscreen media takeover
+    a.setAttribute('playsinline', 'true');
+    a.setAttribute('webkit-playsinline', 'true');
+    return a;
   }
 
-  public toggleMute(): boolean {
-    this.muted = !this.muted;
-    return this.muted;
+  private getSfxAudio(kind: SfxKind): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    let pool = this.sfxPool[kind];
+    if (!pool) {
+      pool = [];
+      this.sfxPool[kind] = pool;
+    }
+    for (const a of pool) {
+      if (a.paused || a.ended) {
+        try {
+          a.currentTime = 0;
+        } catch {
+          // Ignore seek errors before metadata
+        }
+        return a;
+      }
+    }
+    if (pool.length < POOL_SIZE) {
+      const a = this.createAudioElement(SFX_FILES[kind]);
+      pool.push(a);
+      return a;
+    }
+    const recycled = pool[0];
+    try {
+      recycled.currentTime = 0;
+    } catch {
+      // Ignore
+    }
+    return recycled;
+  }
+
+  public playSfx(kind: SfxKind): void {
+    if (this.muted) return;
+    this.unlock();
+    const audio = this.getSfxAudio(kind);
+    if (!audio) return;
+    audio.volume = SFX_VOLUMES[kind] ?? 0.6;
+    audio.play().catch(() => {
+      // Fallback subtle oscillator if browser blocked Audio element momentarily
+      this.playFallbackTone(kind);
+    });
+  }
+
+  private playFallbackTone(kind: SfxKind): void {
+    const freqMap: Record<SfxKind, number> = {
+      click: 520,
+      splash: 320,
+      correct: 780,
+      golden: 1046,
+      wrong: 190,
+      netBreak: 140,
+      powerUp: 880,
+      victory: 988,
+    };
+    this.playTone(freqMap[kind] ?? 520, 0.12, 'triangle', 0.12);
   }
 
   private playTone(
     freq: number,
     duration: number,
-    type: OscillatorType = 'sine',
-    gainPeak = 0.16,
-    delay = 0,
-    freqEnd?: number,
+    type: OscillatorType = 'triangle',
+    gainPeak = 0.14,
   ): void {
+    if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     try {
-      const now = ctx.currentTime + delay;
+      const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
-      if (freqEnd !== undefined) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
-      }
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     } catch {
-      // Ignore Web Audio errors on locked browsers
+      // Ignore locked context
     }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public isBgmEnabled(): boolean {
+    return this.bgmEnabled;
+  }
+
+  public getCurrentBgmTrack(): BgmTrack | null {
+    return this.currentBgmIndex >= 0 ? BGM_TRACKS[this.currentBgmIndex] ?? null : null;
+  }
+
+  public toggleMute(): boolean {
+    this.muted = !this.muted;
+    if (this.muted) {
+      this.pauseBgmInternal();
+    } else {
+      this.unlock();
+      if (this.bgmDesiredPlaying && this.bgmEnabled) {
+        this.resumeBgmIfNeeded();
+      }
+    }
+    this.notify();
+    return this.muted;
+  }
+
+  public toggleBgm(): boolean {
+    this.bgmEnabled = !this.bgmEnabled;
+    if (!this.bgmEnabled) {
+      this.pauseBgmInternal();
+    } else if (!this.muted && this.bgmDesiredPlaying) {
+      this.unlock();
+      if (!this.bgmAudio) {
+        this.startRandomBgm();
+      } else {
+        this.resumeBgmIfNeeded();
+      }
+    }
+    this.notify();
+    return this.bgmEnabled;
+  }
+
+  private clearFade(): void {
+    if (this.bgmFadeTimer !== null) {
+      window.clearInterval(this.bgmFadeTimer);
+      this.bgmFadeTimer = null;
+    }
+  }
+
+  private fadeInBgm(audio: HTMLAudioElement): void {
+    this.clearFade();
+    audio.volume = 0.02;
+    let step = 0;
+    const totalSteps = 16;
+    this.bgmFadeTimer = window.setInterval(() => {
+      step += 1;
+      if (this.muted || !this.bgmEnabled || audio.paused) {
+        this.clearFade();
+        return;
+      }
+      audio.volume = Math.min(BGM_TARGET_VOLUME, (step / totalSteps) * BGM_TARGET_VOLUME);
+      if (step >= totalSteps) this.clearFade();
+    }, 90);
+  }
+
+  private pauseBgmInternal(): void {
+    this.clearFade();
+    if (this.bgmAudio) {
+      this.bgmAudio.pause();
+    }
+  }
+
+  private resumeBgmIfNeeded(): void {
+    if (!this.bgmAudio || this.muted || !this.bgmEnabled) return;
+    if (!this.bgmAudio.paused) return;
+    this.bgmAudio
+      .play()
+      .then(() => {
+        if (this.bgmAudio) this.fadeInBgm(this.bgmAudio);
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * 隨機挑選一首與上一首不同的 Pixabay 歡樂節慶遊戲 BGM 並淡入播放。
+   */
+  public startRandomBgm(): BgmTrack | null {
+    this.bgmDesiredPlaying = true;
+    const nextIdx = pickRandomBgmIndex(BGM_TRACKS.length, this.currentBgmIndex);
+    this.currentBgmIndex = nextIdx;
+    const track = BGM_TRACKS[nextIdx];
+    if (!track || typeof Audio === 'undefined') return null;
+
+    this.pauseBgmInternal();
+    const audio = this.createAudioElement(track.file);
+    audio.loop = true;
+    audio.volume = 0.02;
+    this.bgmAudio = audio;
+    this.notify();
+
+    if (!this.muted && this.bgmEnabled) {
+      audio
+        .play()
+        .then(() => this.fadeInBgm(audio))
+        .catch(() => {
+          // Will resume automatically on next touch/click via first-gesture hook
+        });
+    }
+    return track;
+  }
+
+  public stopBgm(): void {
+    this.bgmDesiredPlaying = false;
+    this.pauseBgmInternal();
+    if (this.bgmAudio) {
+      try {
+        this.bgmAudio.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  // Semantic gameplay SFX helpers
+  public playClick(): void {
+    this.playSfx('click');
   }
 
   public playSplash(): void {
-    this.playTone(340, 0.12, 'triangle', 0.1, 0, 140);
-    this.playTone(580, 0.09, 'sine', 0.08, 0.03, 920);
+    this.playSfx('splash');
   }
 
-  public playCorrect(combo = 1, isGolden = false): void {
-    const pitchLift = Math.min(1.5, 1 + (combo - 1) * 0.06);
-    this.playTone(523.25 * pitchLift, 0.14, 'triangle', 0.16, 0);
-    this.playTone(659.25 * pitchLift, 0.16, 'triangle', 0.16, 0.07);
-    this.playTone(783.99 * pitchLift, 0.22, 'sine', 0.18, 0.14);
-    if (isGolden) {
-      this.playTone(1046.5 * pitchLift, 0.3, 'sine', 0.2, 0.2);
-      this.playTone(1318.5 * pitchLift, 0.32, 'triangle', 0.16, 0.26);
-    }
+  public playCorrect(_combo = 1, isGolden = false): void {
+    this.playSfx(isGolden ? 'golden' : 'correct');
   }
 
   public playWrong(): void {
-    this.playTone(230, 0.18, 'sawtooth', 0.12, 0, 145);
-    this.playTone(165, 0.22, 'square', 0.09, 0.1, 110);
+    this.playSfx('wrong');
   }
 
   public playNetBreak(): void {
-    this.playTone(320, 0.24, 'sawtooth', 0.14, 0, 90);
-    this.playTone(190, 0.28, 'triangle', 0.12, 0.12, 75);
+    this.playSfx('netBreak');
   }
 
   public playPowerUp(): void {
-    const notes = [587.33, 739.99, 880, 1174.66];
-    notes.forEach((n, idx) => {
-      this.playTone(n, 0.16, 'sine', 0.15, idx * 0.06);
-    });
+    this.playSfx('powerUp');
   }
 
   public playTick(urgent = false): void {
-    this.playTone(urgent ? 880 : 620, 0.07, 'triangle', urgent ? 0.12 : 0.07);
+    this.playTone(urgent ? 880 : 620, 0.06, 'triangle', urgent ? 0.11 : 0.065);
   }
 
   public playVictory(): void {
-    const fanfare = [523.25, 659.25, 783.99, 1046.5];
-    fanfare.forEach((n, idx) => {
-      this.playTone(n, idx === 3 ? 0.45 : 0.16, 'triangle', 0.18, idx * 0.11);
-    });
+    this.stopBgm();
+    this.playSfx('victory');
   }
 }
 

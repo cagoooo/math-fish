@@ -488,6 +488,7 @@ export class DualSinglePondEngine {
   public triggerWaveRush(durationSec = WAVE_RUSH_DURATION_SEC): void {
     if (this.finished) return;
     this.waveRushRemainingSec = Math.max(this.waveRushRemainingSec, durationSec);
+    soundEngine.playPowerUp();
     this.spawnSplash(new THREE.Vector3(0, 0.1, 0), 0xfbbf24, 18);
     this.pushFeedback(`🌊 對手4連擊！魚兒加速 ${Math.round(durationSec)} 秒！`, '#fbbf24');
     this.emitState(true);
