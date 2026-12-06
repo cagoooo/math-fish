@@ -40,6 +40,7 @@ export interface SubmitScoreInput {
 
 const LOCAL_STORAGE_KEY = 'math_fish_leaderboard_v1';
 const FIREBASE_APP_NAME = 'math-fish';
+const FIREBASE_DATABASE_ID = import.meta.env.VITE_FIREBASE_DATABASE_ID || 'math-fish';
 const COLLECTION_NAME = 'math_fish_scores';
 
 let cachedDb: Firestore | null | undefined;
@@ -69,7 +70,7 @@ function getDb(): Firestore | null {
   try {
     const existing = getApps().find((a) => a.name === FIREBASE_APP_NAME);
     const app: FirebaseApp = existing ?? initializeApp(config, FIREBASE_APP_NAME);
-    cachedDb = getFirestore(app);
+    cachedDb = getFirestore(app, FIREBASE_DATABASE_ID);
     return cachedDb;
   } catch {
     cachedDb = null;
