@@ -1,0 +1,57 @@
+import React from 'react';
+import { BookOpen, X } from 'lucide-react';
+
+interface HowToPlayModalProps {
+  onClose: () => void;
+}
+
+export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="遊戲與教學玩法說明">
+      <div className="modal-card">
+        <div className="modal-header">
+          <div>
+            <span className="badge badge--gold">
+              <BookOpen size={14} /> 課堂與操作說明
+            </span>
+            <h2>怎麼玩《數學×活魚大作戰》？</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="關閉說明">
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="howto-grid">
+          <div className="howto-item">
+            <h3>🎯 1. 看算式、撈對魚</h3>
+            <p>
+              看上方紅燈籠招牌的數學算式，移動 3D 紙網撈起頭上標著<strong>正確答案</strong>的金魚！
+              連續答對會啟動連擊倍率（最高 ×2.5），撈中閃耀金光的<strong>石門黃金活魚</strong>再享雙倍分！
+            </p>
+          </div>
+          <div className="howto-item">
+            <h3>🩹 2. 小心紙網別破啦</h3>
+            <p>
+              撈到錯誤數字會扣 1 格紙網耐力並中斷連擊；耐力歸零時老闆會花 1.5 秒幫你換新紙網（不會直接淘汰，放心繼續算！）。
+              看到冰藍發光的<strong>道具魚</strong>趕快撈，能立刻補滿紙網或冰凍全池魚群 5 秒！
+            </p>
+          </div>
+          <div className="howto-item">
+            <h3>🎮 3. 電腦與觸控大屏操控</h3>
+            <ul>
+              <li><strong>單人挑戰 AI</strong>：滑鼠直接點魚、觸控點魚，或鍵盤 WASD／方向鍵＋空白鍵。</li>
+              <li><strong>雙人即時對戰</strong>：P1 用 <code>WASD + 空白鍵</code>，P2 用 <code>方向鍵 + Enter</code>；在教室觸控大屏上可直接點左／右半池搶魚，或開啟右下角「雙人手把」。</li>
+            </ul>
+          </div>
+          <div className="howto-item">
+            <h3>👩‍🏫 4. 給老師的課堂應用小撇步</h3>
+            <p>
+              可在大廳針對單元進度勾選「7、8 的乘法表」或「方框 □／代數 x 簡易方程」。
+              對戰結束後的「學習診斷卡」會指出學生最容易錯的題型，點一下就能針對弱點再戰一局！
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

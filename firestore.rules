@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /math_fish_scores/{docId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll([
+          'maskedName', 'score', 'accuracyPercent', 'maxCombo', 'mode', 'gradePreset', 'characterId', 'createdAtMs'
+        ])
+        && !request.resource.data.keys().hasAny(['email', 'photoURL', 'rawName', 'fullName', 'phone'])
+        && request.resource.data.maskedName is string
+        && request.resource.data.maskedName.size() >= 1
+        && request.resource.data.maskedName.size() <= 24
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= 999999
+        && request.resource.data.accuracyPercent is int
+        && request.resource.data.accuracyPercent >= 0
+        && request.resource.data.accuracyPercent <= 100;
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

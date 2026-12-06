@@ -1,0 +1,1105 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { getCharacterById, type CharacterId } from '../data/characters';
+import {
+  generateMathQuestion,
+  type MathConfig,
+  type MathQuestion,
+} from '../engine/mathGenerator';
+import {
+  createInitialPlayerStats,
+  recordAttempt,
+  type PlayerBattleStats,
+} from '../engine/scoring';
+import { soundEngine } from '../audio/soundEngine';
+
+export type GameMode = 'ai' | 'duel';
+export type AiDifficulty = 'easy' | 'normal' | 'hard';
+export type PowerUpType = 'repair' | 'freeze';
+
+export interface FloatingFeedback {
+  id: number;
+  player: 1 | 2;
+  text: string;
+  color: string;
+}
+
+export interface BattleSnapshot {
+  timeLeftSec: number;
+  question: MathQuestion;
+  p1: PlayerBattleStats;
+  p2: PlayerBattleStats;
+  p1CooldownSec: number;
+  p2CooldownSec: number;
+  freezeRemainingSec: number;
+  feedbacks: FloatingFeedback[];
+  paused: boolean;
+  finished: boolean;
+}
+
+interface PondFish {
+  id: number;
+  mesh: THREE.Group;
+  labelSprite: THREE.Sprite;
+  kind: 'ryukin' | 'ranchu' | 'golden' | 'item';
+  value: number;
+  isCorrect: boolean;
+  powerUp?: PowerUpType;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  baseSpeed: number;
+  wobblePhase: number;
+  alive: boolean;
+}
+
+interface NetController {
+  player: 1 | 2;
+  characterId: CharacterId;
+  group: THREE.Group;
+  paperMesh: THREE.Mesh | null;
+  ringMesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  dipTimer: number;
+  cooldownSec: number;
+  invincibleSec: number;
+  scoopRadius: number;
+}
+
+interface SplashParticle {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
+
+export interface FishPondEngineOptions {
+  container: HTMLElement;
+  mode: GameMode;
+  aiDifficulty: AiDifficulty;
+  mathConfig: MathConfig;
+  p1CharId: CharacterId;
+  p2CharId: CharacterId;
+  onSnapshot: (snapshot: BattleSnapshot) => void;
+  onGameOver: (finalSnapshot: BattleSnapshot) => void;
+}
+
+const POND_HALF_W = 5.4;
+const POND_HALF_D = 3.15;
+
+export class FishPondEngine {
+  private opts: FishPondEngineOptions;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private renderer: THREE.WebGLRenderer;
+  private loader = new GLTFLoader();
+
+  private templates: Record<string, THREE.Group> = {};
+  private fishes: PondFish[] = [];
+  private particles: SplashParticle[] = [];
+  private waterMesh!: THREE.Mesh;
+
+  private net1!: NetController;
+  private net2!: NetController;
+  private keys = new Set<string>();
+  private virtualInput: Record<1 | 2, { dx: number; dy: number }> = {
+    1: { dx: 0, dy: 0 },
+    2: { dx: 0, dy: 0 },
+  };
+  private raycaster = new THREE.Raycaster();
+  private waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+  private p1Stats: PlayerBattleStats;
+  private p2Stats: PlayerBattleStats;
+  private currentQuestion: MathQuestion;
+  private questionSpawnTime = performance.now();
+  private timeLeftSec: number;
+  private lastWholeSecond: number;
+  private freezeRemainingSec = 0;
+  private nextItemSpawnIn = 12;
+
+  private aiThinkTimer = 1.6;
+  private aiTargetPos = new THREE.Vector3(1.5, 0, 0);
+  private aiWantsCorrect = true;
+
+  private feedbacks: FloatingFeedback[] = [];
+  private feedbackSeq = 1;
+  private fishSeq = 1;
+  private paused = false;
+  private finished = false;
+  private disposed = false;
+  private rafId = 0;
+  private lastFrameTime = performance.now();
+  private lastSnapshotEmit = 0;
+
+  constructor(opts: FishPondEngineOptions) {
+    this.opts = opts;
+    this.p1Stats = createInitialPlayerStats(opts.p1CharId);
+    this.p2Stats = createInitialPlayerStats(opts.p2CharId);
+    this.currentQuestion = generateMathQuestion(opts.mathConfig);
+    this.timeLeftSec = Math.max(30, opts.mathConfig.durationSec || 90);
+    this.lastWholeSecond = Math.ceil(this.timeLeftSec);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0f172a);
+    this.scene.fog = new THREE.FogExp2(0x0f172a, 0.032);
+
+    const w = Math.max(320, opts.container.clientWidth || window.innerWidth);
+    const h = Math.max(240, opts.container.clientHeight || window.innerHeight);
+
+    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 80);
+    this.camera.position.set(0, 10.6, 8.6);
+    this.camera.lookAt(0, 0, 0.25);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+
+    opts.container.innerHTML = '';
+    opts.container.appendChild(this.renderer.domElement);
+
+    this.buildEnvironment();
+    this.net1 = this.createNetController(1, opts.p1CharId, new THREE.Vector3(-2.4, 0.16, 0.6));
+    this.net2 = this.createNetController(2, opts.p2CharId, new THREE.Vector3(2.4, 0.16, 0.6));
+
+    this.bindEvents();
+    void this.loadAssetsAndSpawn();
+    this.emitSnapshot(true);
+    this.loop(performance.now());
+  }
+
+  private buildEnvironment(): void {
+    // Festive night market lighting
+    const hemi = new THREE.HemisphereLight(0xfef3c7, 0x0c4a6e, 1.05);
+    this.scene.add(hemi);
+
+    const warmSpot = new THREE.DirectionalLight(0xffedd5, 1.45);
+    warmSpot.position.set(3, 12, 5);
+    this.scene.add(warmSpot);
+
+    const lanternGlowL = new THREE.PointLight(0xf97316, 18, 18);
+    lanternGlowL.position.set(-4.6, 3.6, -3.9);
+    this.scene.add(lanternGlowL);
+
+    const lanternGlowR = new THREE.PointLight(0xef4444, 18, 18);
+    lanternGlowR.position.set(4.6, 3.6, -3.9);
+    this.scene.add(lanternGlowR);
+
+    // Night market ground apron
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 30),
+      new THREE.MeshStandardMaterial({ color: 0x1e1b2e, roughness: 0.92 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.78;
+    this.scene.add(ground);
+
+    // Pond pool floor (tiled cyan-blue Shimen pond bed)
+    const floorCanvas = document.createElement('canvas');
+    floorCanvas.width = 512;
+    floorCanvas.height = 512;
+    const fctx = floorCanvas.getContext('2d');
+    if (fctx) {
+      const grad = fctx.createRadialGradient(256, 256, 30, 256, 256, 300);
+      grad.addColorStop(0, '#0ea5e9');
+      grad.addColorStop(0.55, '#0369a1');
+      grad.addColorStop(1, '#0c4a6e');
+      fctx.fillStyle = grad;
+      fctx.fillRect(0, 0, 512, 512);
+      fctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      fctx.lineWidth = 2;
+      for (let i = 0; i <= 512; i += 64) {
+        fctx.beginPath();
+        fctx.moveTo(i, 0);
+        fctx.lineTo(i, 512);
+        fctx.stroke();
+        fctx.beginPath();
+        fctx.moveTo(0, i);
+        fctx.lineTo(512, i);
+        fctx.stroke();
+      }
+    }
+    const floorTex = new THREE.CanvasTexture(floorCanvas);
+    floorTex.colorSpace = THREE.SRGBColorSpace;
+    const pondFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(POND_HALF_W * 2 + 0.6, POND_HALF_D * 2 + 0.6),
+      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55 }),
+    );
+    pondFloor.rotation.x = -Math.PI / 2;
+    pondFloor.position.y = -0.62;
+    this.scene.add(pondFloor);
+
+    // Shimmering semi-transparent water surface
+    const waterGeo = new THREE.PlaneGeometry(POND_HALF_W * 2 + 0.4, POND_HALF_D * 2 + 0.4, 24, 16);
+    const waterMat = new THREE.MeshPhysicalMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.26,
+      roughness: 0.14,
+      metalness: 0.05,
+      clearcoat: 0.8,
+    });
+    this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    this.waterMesh.rotation.x = -Math.PI / 2;
+    this.waterMesh.position.y = 0.02;
+    this.scene.add(this.waterMesh);
+
+    // Classic wooden pond frame (4 beams)
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.62 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.45 });
+    const wallH = 0.85;
+    const wallT = 0.46;
+    const bw = POND_HALF_W * 2 + wallT * 2 + 0.2;
+    const bd = POND_HALF_D * 2 + wallT * 2 + 0.2;
+
+    const borders: Array<[number, number, number, number]> = [
+      [0, -(POND_HALF_D + wallT * 0.5 + 0.1), bw, wallT],
+      [0, POND_HALF_D + wallT * 0.5 + 0.1, bw, wallT],
+      [-(POND_HALF_W + wallT * 0.5 + 0.1), 0, wallT, bd - wallT * 2],
+      [POND_HALF_W + wallT * 0.5 + 0.1, 0, wallT, bd - wallT * 2],
+    ];
+    borders.forEach(([x, z, sx, sz]) => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, wallH, sz), woodMat);
+      wall.position.set(x, -0.22, z);
+      this.scene.add(wall);
+
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(sx + 0.08, 0.12, sz + 0.08), trimMat);
+      cap.position.set(x, 0.24, z);
+      this.scene.add(cap);
+    });
+  }
+
+  private createNetController(player: 1 | 2, charId: CharacterId, startPos: THREE.Vector3): NetController {
+    const charDef = getCharacterById(charId);
+    const group = new THREE.Group();
+    group.position.copy(startPos);
+
+    // Glowing indicator ring under the net so P1 and P2 are unmistakably clear
+    const ringColor = player === 1 ? 0x38bdf8 : 0xf97316;
+    const ringMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.68, 0.84, 32),
+      new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.88 }),
+    );
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.05;
+    group.add(ringMesh);
+
+    // Temporary procedural net (upgraded with Blender poi_net.glb once loaded)
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.06, 12, 32),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(charDef.themeColor), roughness: 0.3 }),
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.12;
+    group.add(rim);
+
+    const paperMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(0.64, 28),
+      new THREE.MeshStandardMaterial({
+        color: 0xfffbeb,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        roughness: 0.8,
+      }),
+    );
+    paperMesh.rotation.x = -Math.PI / 2;
+    paperMesh.position.y = 0.11;
+    group.add(paperMesh);
+
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.07, 1.15, 12),
+      new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.6 }),
+    );
+    handle.rotation.x = Math.PI / 2 - 0.15;
+    handle.position.set(0, 0.2, 1.18);
+    group.add(handle);
+
+    // Player badge sprite (P1 / P2 or AI)
+    const badge = this.makeBadgeSprite(
+      player === 1 ? 'P1' : this.opts.mode === 'ai' ? 'AI' : 'P2',
+      player === 1 ? '#0284c7' : '#ea580c',
+    );
+    badge.position.set(0, 0.88, 0.72);
+    group.add(badge);
+
+    this.scene.add(group);
+
+    return {
+      player,
+      characterId: charId,
+      group,
+      paperMesh,
+      ringMesh,
+      pos: startPos.clone(),
+      dipTimer: 0,
+      cooldownSec: 0,
+      invincibleSec: 0.8,
+      scoopRadius: 1.02 * charDef.scoopRadiusMultiplier,
+    };
+  }
+
+  private async loadGlbSafe(url: string): Promise<THREE.Group | null> {
+    try {
+      const gltf = await this.loader.loadAsync(url);
+      return gltf.scene;
+    } catch {
+      return null;
+    }
+  }
+
+  private async loadAssetsAndSpawn(): Promise<void> {
+    const p1Def = getCharacterById(this.opts.p1CharId);
+    const p2Def = getCharacterById(this.opts.p2CharId);
+
+    const entries: Array<[string, string]> = [
+      ['ryukin', './models/fish_ryukin.glb'],
+      ['ranchu', './models/fish_ranchu.glb'],
+      ['golden', './models/fish_golden_shimen.glb'],
+      ['item', './models/fish_item.glb'],
+      ['stall', './models/lantern_stall.glb'],
+      ['poi', './models/poi_net.glb'],
+      ['char1', p1Def.glbPath],
+      ['char2', p2Def.glbPath],
+    ];
+
+    const loaded = await Promise.all(entries.map(async ([k, u]) => [k, await this.loadGlbSafe(u)] as const));
+    if (this.disposed) return;
+
+    for (const [k, scene] of loaded) {
+      if (scene) this.templates[k] = scene;
+    }
+
+    // Place Shimen night market lantern stall behind the pond
+    if (this.templates.stall) {
+      const stall = this.templates.stall.clone(true);
+      stall.scale.setScalar(1.38);
+      stall.position.set(0, -0.5, -4.55);
+      this.scene.add(stall);
+    }
+
+    // Place P1 & P2 3D Blender characters cheering on left & right of the pond!
+    if (this.templates.char1) {
+      const c1 = this.templates.char1.clone(true);
+      c1.scale.setScalar(1.25);
+      c1.position.set(-6.45, -0.6, -1.6);
+      c1.rotation.y = Math.PI * 0.25;
+      this.scene.add(c1);
+    }
+    if (this.templates.char2) {
+      const c2 = this.templates.char2.clone(true);
+      c2.scale.setScalar(1.25);
+      c2.position.set(6.45, -0.6, -1.6);
+      c2.rotation.y = -Math.PI * 0.25;
+      this.scene.add(c2);
+    }
+
+    // Spawn initial 7 fish wave matching currentQuestion
+    this.respawnAnswerWave();
+  }
+
+  private makeNumberSprite(text: string, isGolden: boolean, isItem = false): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 144;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 256, 144);
+      // Pill background
+      const r = 34;
+      ctx.beginPath();
+      ctx.roundRect(18, 22, 220, 100, r);
+      if (isItem) {
+        ctx.fillStyle = '#06b6d4';
+      } else if (isGolden) {
+        ctx.fillStyle = '#fef08a';
+      } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      }
+      ctx.fill();
+      ctx.lineWidth = isGolden || isItem ? 8 : 6;
+      ctx.strokeStyle = isItem ? '#ecfeff' : isGolden ? '#d97706' : '#0f172a';
+      ctx.stroke();
+
+      ctx.fillStyle = isItem ? '#ffffff' : isGolden ? '#9a3412' : '#0f172a';
+      ctx.font = isItem ? 'bold 46px system-ui, sans-serif' : '900 62px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 74);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.55, 0.88, 1);
+    sprite.renderOrder = 20;
+    return sprite;
+  }
+
+  private makeBadgeSprite(label: string, bg: string): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 72;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.beginPath();
+      ctx.roundRect(10, 10, 108, 52, 22);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 34px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 64, 37);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(0.85, 0.48, 1);
+    sprite.renderOrder = 25;
+    return sprite;
+  }
+
+  private createFishMesh(kind: PondFish['kind']): THREE.Group {
+    const template = this.templates[kind];
+    if (template) {
+      const clone = template.clone(true);
+      clone.scale.setScalar(kind === 'golden' ? 0.92 : kind === 'item' ? 0.88 : 0.82);
+      return clone;
+    }
+    // Lightweight fallback if GLB still loading
+    const g = new THREE.Group();
+    const color = kind === 'golden' ? 0xfacc15 : kind === 'item' ? 0x22d3ee : kind === 'ranchu' ? 0xf97316 : 0xef4444;
+    const body = new THREE.Mesh(
+      new THREE.SphereGeometry(0.45, 14, 12),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.3 }),
+    );
+    body.scale.set(1.3, 0.75, 0.65);
+    g.add(body);
+    return g;
+  }
+
+  private clearAnswerFish(): void {
+    const kept: PondFish[] = [];
+    for (const f of this.fishes) {
+      if (f.kind === 'item' && f.alive) {
+        kept.push(f);
+      } else {
+        this.scene.remove(f.mesh);
+      }
+    }
+    this.fishes = kept;
+  }
+
+  private respawnAnswerWave(): void {
+    this.clearAnswerFish();
+    const q = this.currentQuestion;
+    this.questionSpawnTime = performance.now();
+
+    // 7 answer fish: 2 correct answers (1 golden chance) + 5 distractors for exciting competitive scooping
+    const slots: Array<{ value: number; isCorrect: boolean; kind: PondFish['kind'] }> = [
+      { value: q.answer, isCorrect: true, kind: Math.random() < 0.35 ? 'golden' : 'ryukin' },
+      { value: q.answer, isCorrect: true, kind: Math.random() < 0.25 ? 'golden' : 'ranchu' },
+    ];
+    for (let i = 0; i < 5; i++) {
+      const d = q.distractors[i % q.distractors.length];
+      slots.push({
+        value: d,
+        isCorrect: false,
+        kind: i % 2 === 0 ? 'ryukin' : 'ranchu',
+      });
+    }
+
+    // Spread spawn positions evenly around pond
+    slots.forEach((slot, idx) => {
+      const angle = (idx / slots.length) * Math.PI * 2 + Math.random() * 0.4;
+      const rx = 1.6 + Math.random() * (POND_HALF_W - 2.3);
+      const rz = 0.8 + Math.random() * (POND_HALF_D - 1.5);
+      const x = Math.cos(angle) * rx;
+      const z = Math.sin(angle) * rz;
+
+      const root = new THREE.Group();
+      const body = this.createFishMesh(slot.kind);
+      root.add(body);
+
+      const labelSprite = this.makeNumberSprite(String(slot.value), slot.kind === 'golden', false);
+      labelSprite.position.set(0, 0.92, 0);
+      root.add(labelSprite);
+
+      root.position.set(x, -0.22, z);
+      this.scene.add(root);
+
+      const dir = Math.random() * Math.PI * 2;
+      const speed = slot.kind === 'golden' ? 2.15 : 1.45 + Math.random() * 0.7;
+      this.fishes.push({
+        id: this.fishSeq++,
+        mesh: root,
+        labelSprite,
+        kind: slot.kind,
+        value: slot.value,
+        isCorrect: slot.isCorrect,
+        pos: new THREE.Vector3(x, -0.22, z),
+        vel: new THREE.Vector3(Math.cos(dir) * speed, 0, Math.sin(dir) * speed),
+        baseSpeed: speed,
+        wobblePhase: Math.random() * Math.PI * 2,
+        alive: true,
+      });
+    });
+
+    this.planNextAiMove();
+  }
+
+  private spawnItemFish(): void {
+    // Only 1 item fish at a time
+    if (this.fishes.some((f) => f.kind === 'item' && f.alive)) return;
+    const powerUp: PowerUpType = Math.random() < 0.5 ? 'repair' : 'freeze';
+    const label = powerUp === 'repair' ? '🩹修網' : '❄️冰凍';
+
+    const root = new THREE.Group();
+    const body = this.createFishMesh('item');
+    root.add(body);
+
+    const sprite = this.makeNumberSprite(label, false, true);
+    sprite.position.set(0, 0.98, 0);
+    root.add(sprite);
+
+    const startLeft = Math.random() < 0.5;
+    const x = startLeft ? -POND_HALF_W + 0.6 : POND_HALF_W - 0.6;
+    const z = (Math.random() - 0.5) * (POND_HALF_D * 1.4);
+    root.position.set(x, -0.18, z);
+    this.scene.add(root);
+
+    this.fishes.push({
+      id: this.fishSeq++,
+      mesh: root,
+      labelSprite: sprite,
+      kind: 'item',
+      value: -1,
+      isCorrect: false,
+      powerUp,
+      pos: new THREE.Vector3(x, -0.18, z),
+      vel: new THREE.Vector3(startLeft ? 1.8 : -1.8, 0, (Math.random() - 0.5) * 0.6),
+      baseSpeed: 1.85,
+      wobblePhase: 0,
+      alive: true,
+    });
+  }
+
+  private spawnSplash(pos: THREE.Vector3, colorHex: number, count = 14): void {
+    const geo = new THREE.SphereGeometry(0.08, 8, 6);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(pos.x, 0.12, pos.z);
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.4 + Math.random() * 2.8;
+      this.scene.add(m);
+      this.particles.push({
+        mesh: m,
+        vel: new THREE.Vector3(Math.cos(a) * spd, 2.5 + Math.random() * 2.5, Math.sin(a) * spd),
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  private pushFeedback(player: 1 | 2, text: string, color: string): void {
+    const item: FloatingFeedback = { id: this.feedbackSeq++, player, text, color };
+    this.feedbacks = [...this.feedbacks.slice(-4), item];
+    setTimeout(() => {
+      if (this.disposed) return;
+      this.feedbacks = this.feedbacks.filter((f) => f.id !== item.id);
+      this.emitSnapshot(true);
+    }, 1150);
+  }
+
+  private planNextAiMove(): void {
+    if (this.opts.mode !== 'ai') return;
+    const cfg =
+      this.opts.aiDifficulty === 'easy'
+        ? { minThink: 2.3, maxThink: 3.6, acc: 0.72 }
+        : this.opts.aiDifficulty === 'hard'
+          ? { minThink: 0.9, maxThink: 1.6, acc: 0.93 }
+          : { minThink: 1.5, maxThink: 2.4, acc: 0.84 };
+
+    this.aiThinkTimer = cfg.minThink + Math.random() * (cfg.maxThink - cfg.minThink);
+    this.aiWantsCorrect = Math.random() < cfg.acc;
+  }
+
+  private updateAi(dt: number): void {
+    if (this.opts.mode !== 'ai' || this.net2.cooldownSec > 0) return;
+
+    this.aiThinkTimer -= dt;
+    const candidates = this.fishes.filter((f) => f.alive && f.kind !== 'item');
+    const targetFish = this.aiWantsCorrect
+      ? candidates.find((f) => f.isCorrect)
+      : candidates.find((f) => !f.isCorrect);
+
+    if (targetFish) {
+      this.aiTargetPos.set(targetFish.pos.x, 0.16, targetFish.pos.z);
+    }
+
+    const aiSpeed =
+      this.opts.aiDifficulty === 'easy' ? 3.2 : this.opts.aiDifficulty === 'hard' ? 6.0 : 4.5;
+    const toTarget = new THREE.Vector3().subVectors(this.aiTargetPos, this.net2.pos);
+    toTarget.y = 0;
+    const dist = toTarget.length();
+    if (dist > 0.15) {
+      toTarget.normalize();
+      this.net2.pos.x = THREE.MathUtils.clamp(
+        this.net2.pos.x + toTarget.x * aiSpeed * dt,
+        -POND_HALF_W + 0.5,
+        POND_HALF_W - 0.5,
+      );
+      this.net2.pos.z = THREE.MathUtils.clamp(
+        this.net2.pos.z + toTarget.z * aiSpeed * dt,
+        -POND_HALF_D + 0.4,
+        POND_HALF_D - 0.4,
+      );
+    }
+
+    if (this.aiThinkTimer <= 0 && targetFish && dist < this.net2.scoopRadius * 1.05) {
+      this.triggerScoop(2);
+      this.planNextAiMove();
+    }
+  }
+
+  public setVirtualInput(player: 1 | 2, dx: number, dy: number): void {
+    this.virtualInput[player] = { dx, dy };
+  }
+
+  public triggerScoop(player: 1 | 2): void {
+    if (this.paused || this.finished) return;
+    const net = player === 1 ? this.net1 : this.net2;
+    if (net.cooldownSec > 0 || net.dipTimer > 0.08) return;
+
+    net.dipTimer = 0.28;
+    soundEngine.playSplash();
+    this.spawnSplash(net.pos, 0xbae6fd, 8);
+
+    // Find nearest alive fish within scoop radius
+    let nearest: PondFish | null = null;
+    let bestDist = net.scoopRadius;
+    for (const f of this.fishes) {
+      if (!f.alive) continue;
+      const d = Math.hypot(f.pos.x - net.pos.x, f.pos.z - net.pos.z);
+      if (d <= bestDist) {
+        bestDist = d;
+        nearest = f;
+      }
+    }
+
+    if (!nearest) return;
+
+    // Power-up item fish (magnetic & instant buff!)
+    if (nearest.kind === 'item') {
+      nearest.alive = false;
+      this.scene.remove(nearest.mesh);
+      soundEngine.playPowerUp();
+      this.spawnSplash(nearest.pos, 0x22d3ee, 20);
+      if (nearest.powerUp === 'repair') {
+        if (player === 1) {
+          this.p1Stats = { ...this.p1Stats, netHp: this.p1Stats.maxNetHp, itemsCaught: this.p1Stats.itemsCaught + 1 };
+        } else {
+          this.p2Stats = { ...this.p2Stats, netHp: this.p2Stats.maxNetHp, itemsCaught: this.p2Stats.itemsCaught + 1 };
+        }
+        this.pushFeedback(player, '🩹 紙網全修復！', '#34d399');
+      } else {
+        this.freezeRemainingSec = 5.0;
+        if (player === 1) {
+          this.p1Stats = { ...this.p1Stats, itemsCaught: this.p1Stats.itemsCaught + 1 };
+        } else {
+          this.p2Stats = { ...this.p2Stats, itemsCaught: this.p2Stats.itemsCaught + 1 };
+        }
+        this.pushFeedback(player, '❄️ 全池冰凍減速 5 秒！', '#38bdf8');
+      }
+      this.emitSnapshot(true);
+      return;
+    }
+
+    const reactionMs = Math.max(300, performance.now() - this.questionSpawnTime);
+    const isGolden = nearest.kind === 'golden';
+
+    if (nearest.isCorrect) {
+      nearest.alive = false;
+      this.scene.remove(nearest.mesh);
+      const prevScore = player === 1 ? this.p1Stats.score : this.p2Stats.score;
+      const updated = recordAttempt(player === 1 ? this.p1Stats : this.p2Stats, {
+        category: this.currentQuestion.category,
+        correct: true,
+        reactionMs,
+        isGolden,
+      });
+      if (player === 1) this.p1Stats = updated;
+      else this.p2Stats = updated;
+
+      const gained = updated.score - prevScore;
+      soundEngine.playCorrect(updated.combo, isGolden);
+      this.spawnSplash(nearest.pos, isGolden ? 0xfacc15 : 0x34d399, isGolden ? 26 : 16);
+      this.pushFeedback(
+        player,
+        isGolden ? `✨石門黃金活魚 +${gained}` : `🎯 +${gained}${updated.combo >= 3 ? ` (${updated.combo}連擊!)` : ''}`,
+        isGolden ? '#facc15' : '#4ade80',
+      );
+
+      // Next question immediately!
+      this.currentQuestion = generateMathQuestion(this.opts.mathConfig);
+      this.respawnAnswerWave();
+      this.emitSnapshot(true);
+    } else {
+      if (net.invincibleSec > 0) return;
+      const updated = recordAttempt(player === 1 ? this.p1Stats : this.p2Stats, {
+        category: this.currentQuestion.category,
+        correct: false,
+        reactionMs,
+        isGolden: false,
+      });
+      if (player === 1) this.p1Stats = updated;
+      else this.p2Stats = updated;
+
+      this.spawnSplash(nearest.pos, 0xf87171, 14);
+      if (updated.netHp <= 0) {
+        soundEngine.playNetBreak();
+        net.cooldownSec = 1.5;
+        net.invincibleSec = 2.4;
+        this.pushFeedback(player, '💥 紙網破了！老闆換新網...', '#f87171');
+      } else {
+        soundEngine.playWrong();
+        net.invincibleSec = 0.65;
+        this.pushFeedback(player, `❌ 答案不是 ${nearest.value}（-20）`, '#fb7185');
+      }
+      this.emitSnapshot(true);
+    }
+  }
+
+  public setPaused(val: boolean): void {
+    this.paused = val;
+    if (!val) {
+      this.lastFrameTime = performance.now();
+      this.net1.invincibleSec = Math.max(this.net1.invincibleSec, 1.0);
+      this.net2.invincibleSec = Math.max(this.net2.invincibleSec, 1.0);
+    }
+    this.emitSnapshot(true);
+  }
+
+  private getSnapshot(): BattleSnapshot {
+    return {
+      timeLeftSec: Math.max(0, this.timeLeftSec),
+      question: this.currentQuestion,
+      p1: this.p1Stats,
+      p2: this.p2Stats,
+      p1CooldownSec: Math.max(0, this.net1.cooldownSec),
+      p2CooldownSec: Math.max(0, this.net2.cooldownSec),
+      freezeRemainingSec: Math.max(0, this.freezeRemainingSec),
+      feedbacks: this.feedbacks,
+      paused: this.paused,
+      finished: this.finished,
+    };
+  }
+
+  private emitSnapshot(force = false): void {
+    const now = performance.now();
+    if (!force && now - this.lastSnapshotEmit < 100) return;
+    this.lastSnapshotEmit = now;
+    this.opts.onSnapshot(this.getSnapshot());
+  }
+
+  private projectPointerToPond(clientX: number, clientY: number): THREE.Vector3 | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.waterPlane, hit)) return null;
+    hit.x = THREE.MathUtils.clamp(hit.x, -POND_HALF_W + 0.45, POND_HALF_W - 0.45);
+    hit.z = THREE.MathUtils.clamp(hit.z, -POND_HALF_D + 0.35, POND_HALF_D - 0.35);
+    hit.y = 0.16;
+    return hit;
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (this.paused || this.finished) return;
+    if (this.opts.mode !== 'ai') return; // Duel uses keyboard or virtual joysticks / tap-side
+    const hit = this.projectPointerToPond(e.clientX, e.clientY);
+    if (hit) {
+      this.net1.pos.copy(hit);
+    }
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    if (this.paused || this.finished) return;
+    const hit = this.projectPointerToPond(e.clientX, e.clientY);
+    if (!hit) return;
+
+    if (this.opts.mode === 'ai') {
+      this.net1.pos.copy(hit);
+      this.triggerScoop(1);
+    } else {
+      // In duel touch mode: tapping left half moves & scoops P1, tapping right half moves & scoops P2!
+      const player: 1 | 2 = hit.x < 0 ? 1 : 2;
+      const net = player === 1 ? this.net1 : this.net2;
+      net.pos.copy(hit);
+      this.triggerScoop(player);
+    }
+  };
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    const code = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+      e.preventDefault();
+    }
+    this.keys.add(code);
+    if (this.paused || this.finished) return;
+
+    if (code === 'Space') {
+      this.triggerScoop(1);
+    } else if (code === 'Enter') {
+      if (this.opts.mode === 'duel') this.triggerScoop(2);
+      else this.triggerScoop(1);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onResize = () => {
+    if (this.disposed) return;
+    const w = Math.max(320, this.opts.container.clientWidth || window.innerWidth);
+    const h = Math.max(240, this.opts.container.clientHeight || window.innerHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private bindEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.style.touchAction = 'none';
+    dom.addEventListener('pointermove', this.onPointerMove);
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('resize', this.onResize);
+  }
+
+  private updateNetMovement(dt: number): void {
+    const speed = 6.8;
+
+    // P1 keyboard (WASD + also arrows in single-player AI mode)
+    let p1x = this.virtualInput[1].dx;
+    let p1y = this.virtualInput[1].dy;
+    if (this.keys.has('KeyA') || (this.opts.mode === 'ai' && this.keys.has('ArrowLeft'))) p1x -= 1;
+    if (this.keys.has('KeyD') || (this.opts.mode === 'ai' && this.keys.has('ArrowRight'))) p1x += 1;
+    if (this.keys.has('KeyW') || (this.opts.mode === 'ai' && this.keys.has('ArrowUp'))) p1y -= 1;
+    if (this.keys.has('KeyS') || (this.opts.mode === 'ai' && this.keys.has('ArrowDown'))) p1y += 1;
+
+    if (p1x !== 0 || p1y !== 0) {
+      const len = Math.hypot(p1x, p1y);
+      this.net1.pos.x = THREE.MathUtils.clamp(this.net1.pos.x + (p1x / len) * speed * dt, -POND_HALF_W + 0.45, POND_HALF_W - 0.45);
+      this.net1.pos.z = THREE.MathUtils.clamp(this.net1.pos.z + (p1y / len) * speed * dt, -POND_HALF_D + 0.35, POND_HALF_D - 0.35);
+    }
+
+    // P2 keyboard (Arrows in duel mode)
+    if (this.opts.mode === 'duel') {
+      let p2x = this.virtualInput[2].dx;
+      let p2y = this.virtualInput[2].dy;
+      if (this.keys.has('ArrowLeft')) p2x -= 1;
+      if (this.keys.has('ArrowRight')) p2x += 1;
+      if (this.keys.has('ArrowUp')) p2y -= 1;
+      if (this.keys.has('ArrowDown')) p2y += 1;
+
+      if (p2x !== 0 || p2y !== 0) {
+        const len = Math.hypot(p2x, p2y);
+        this.net2.pos.x = THREE.MathUtils.clamp(this.net2.pos.x + (p2x / len) * speed * dt, -POND_HALF_W + 0.45, POND_HALF_W - 0.45);
+        this.net2.pos.z = THREE.MathUtils.clamp(this.net2.pos.z + (p2y / len) * speed * dt, -POND_HALF_D + 0.35, POND_HALF_D - 0.35);
+      }
+    }
+
+    // Apply visual positions, dip animation, cooldown & HP opacity
+    const nets: Array<[NetController, PlayerBattleStats]> = [
+      [this.net1, this.p1Stats],
+      [this.net2, this.p2Stats],
+    ];
+    for (const [net, stats] of nets) {
+      if (net.invincibleSec > 0) net.invincibleSec = Math.max(0, net.invincibleSec - dt);
+      if (net.cooldownSec > 0) {
+        net.cooldownSec = Math.max(0, net.cooldownSec - dt);
+        if (net.cooldownSec === 0) {
+          // Restored fresh poi paper!
+          if (net.player === 1) this.p1Stats = { ...this.p1Stats, netHp: this.p1Stats.maxNetHp };
+          else this.p2Stats = { ...this.p2Stats, netHp: this.p2Stats.maxNetHp };
+        }
+      }
+      if (net.dipTimer > 0) {
+        net.dipTimer = Math.max(0, net.dipTimer - dt);
+      }
+      const dipOffset = net.dipTimer > 0 ? -Math.sin((net.dipTimer / 0.28) * Math.PI) * 0.28 : 0;
+      net.group.position.set(net.pos.x, 0.16 + dipOffset, net.pos.z);
+      net.group.rotation.x = dipOffset * 0.6;
+
+      // Dim paper opacity as HP drops or during cooldown
+      if (net.paperMesh) {
+        const mat = net.paperMesh.material as THREE.MeshStandardMaterial;
+        mat.opacity = net.cooldownSec > 0 ? 0.12 : 0.35 + (stats.netHp / stats.maxNetHp) * 0.55;
+      }
+    }
+  }
+
+  private updateFishes(dt: number, elapsedSec: number): void {
+    const speedFactor = this.freezeRemainingSec > 0 ? 0.32 : 1.0;
+
+    for (const f of this.fishes) {
+      if (!f.alive) continue;
+
+      // Gentle magnetic attraction for item fish near player nets (arcade quiz skill SOP)
+      if (f.kind === 'item') {
+        const d1 = f.pos.distanceTo(this.net1.pos);
+        const d2 = f.pos.distanceTo(this.net2.pos);
+        const closestNet = d1 < d2 ? this.net1 : this.net2;
+        if (Math.min(d1, d2) < 2.2) {
+          f.pos.x = THREE.MathUtils.lerp(f.pos.x, closestNet.pos.x, 0.055);
+          f.pos.z = THREE.MathUtils.lerp(f.pos.z, closestNet.pos.z, 0.055);
+        }
+      }
+
+      // Organic slight steering wobble
+      f.wobblePhase += dt * (f.kind === 'golden' ? 6.5 : 4.2) * speedFactor;
+      const turn = Math.sin(f.wobblePhase * 0.7) * 0.45 * dt;
+      const cosT = Math.cos(turn);
+      const sinT = Math.sin(turn);
+      const vx = f.vel.x * cosT - f.vel.z * sinT;
+      const vz = f.vel.x * sinT + f.vel.z * cosT;
+      f.vel.set(vx, 0, vz);
+
+      f.pos.x += f.vel.x * dt * speedFactor;
+      f.pos.z += f.vel.z * dt * speedFactor;
+
+      // Soft bounce inside wooden pond borders
+      const boundX = POND_HALF_W - 0.55;
+      const boundZ = POND_HALF_D - 0.5;
+      if (f.pos.x < -boundX) {
+        f.pos.x = -boundX;
+        f.vel.x = Math.abs(f.vel.x);
+      } else if (f.pos.x > boundX) {
+        f.pos.x = boundX;
+        f.vel.x = -Math.abs(f.vel.x);
+      }
+      if (f.pos.z < -boundZ) {
+        f.pos.z = -boundZ;
+        f.vel.z = Math.abs(f.vel.z);
+      } else if (f.pos.z > boundZ) {
+        f.pos.z = boundZ;
+        f.vel.z = -Math.abs(f.vel.z);
+      }
+
+      // Face swimming direction (+X in model space -> yaw = atan2(-vz, vx))
+      const yaw = Math.atan2(-f.vel.z, f.vel.x);
+      f.mesh.position.set(f.pos.x, f.pos.y + Math.sin(elapsedSec * 3.5 + f.id) * 0.035, f.pos.z);
+      const fishChild = f.mesh.children[0];
+      if (fishChild) {
+        fishChild.rotation.y = yaw + Math.sin(f.wobblePhase * 2.4) * 0.14;
+      }
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    const alive: SplashParticle[] = [];
+    for (const p of this.particles) {
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.scene.remove(p.mesh);
+        continue;
+      }
+      p.vel.y -= 9.5 * dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      const scale = 1 - p.life / p.maxLife;
+      p.mesh.scale.setScalar(Math.max(0.05, scale));
+      alive.push(p);
+    }
+    this.particles = alive;
+  }
+
+  private animateWater(elapsedSec: number): void {
+    const pos = this.waterMesh.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const wave = Math.sin(x * 1.4 + elapsedSec * 2.4) * 0.028 + Math.cos(y * 1.8 + elapsedSec * 1.9) * 0.022;
+      pos.setZ(i, wave);
+    }
+    pos.needsUpdate = true;
+
+    const mat = this.waterMesh.material as THREE.MeshPhysicalMaterial;
+    mat.color.setHex(this.freezeRemainingSec > 0 ? 0x67e8f9 : 0x38bdf8);
+  }
+
+  private loop = (now: number) => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.08);
+    this.lastFrameTime = now;
+    const elapsedSec = now / 1000;
+
+    // 100% hard-freeze simulation while paused or finished!
+    if (!this.paused && !this.finished) {
+      this.timeLeftSec = Math.max(0, this.timeLeftSec - dt);
+
+      const whole = Math.ceil(this.timeLeftSec);
+      if (whole < this.lastWholeSecond) {
+        this.lastWholeSecond = whole;
+        if (whole <= 10 && whole > 0) {
+          soundEngine.playTick(whole <= 5);
+        }
+      }
+
+      if (this.freezeRemainingSec > 0) {
+        this.freezeRemainingSec = Math.max(0, this.freezeRemainingSec - dt);
+      }
+
+      this.nextItemSpawnIn -= dt;
+      if (this.nextItemSpawnIn <= 0) {
+        this.spawnItemFish();
+        this.nextItemSpawnIn = 15 + Math.random() * 5;
+      }
+
+      this.updateNetMovement(dt);
+      this.updateAi(dt);
+      this.updateFishes(dt, elapsedSec);
+      this.updateParticles(dt);
+      this.animateWater(elapsedSec);
+
+      if (this.timeLeftSec <= 0) {
+        this.finished = true;
+        soundEngine.playVictory();
+        const finalSnap = this.getSnapshot();
+        this.opts.onSnapshot(finalSnap);
+        this.opts.onGameOver(finalSnap);
+      } else {
+        this.emitSnapshot(false);
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointermove', this.onPointerMove);
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('resize', this.onResize);
+    this.renderer.dispose();
+  }
+}
