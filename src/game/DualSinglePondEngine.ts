@@ -268,9 +268,9 @@ export class DualSinglePondEngine {
     // Night-market marquee bulbs around each pond rim (light up on 5+ combo!)
     this.marqueeBulbs = buildMarqueeBulbs(this.scene, POND_HALF_W, POND_HALF_D, 0.28);
 
-    // Player's ceramic fish bowl beside the pond corner
-    const bowlX = isP1 ? -(POND_HALF_W + 0.85) : POND_HALF_W + 0.85;
-    this.scene.add(buildFishBowl(bowlX, POND_HALF_D - 0.65, accentHex));
+    // Player's ceramic fish bowl right in front of the pond corner (always visible!)
+    const bowlX = isP1 ? -2.55 : 2.55;
+    this.scene.add(buildFishBowl(bowlX, POND_HALF_D + 0.76, accentHex));
   }
 
   private buildPlayerNet(): void {
@@ -616,11 +616,11 @@ export class DualSinglePondEngine {
       const jumpBody = this.createFishMesh(nearest.kind);
       jumpBody.position.copy(nearest.pos);
       this.scene.add(jumpBody);
-      const bowlX = this.opts.player === 1 ? -(POND_HALF_W + 0.85) : POND_HALF_W + 0.85;
+      const bowlX = this.opts.player === 1 ? -2.55 : 2.55;
       this.jumpingFishes.push({
         mesh: jumpBody,
         start: nearest.pos.clone(),
-        target: new THREE.Vector3(bowlX, 0.18, POND_HALF_D - 0.65),
+        target: new THREE.Vector3(bowlX, 0.18, POND_HALF_D + 0.76),
         elapsed: 0,
         duration: 0.55,
         startScale: nearest.kind === 'golden' ? 0.9 : 0.82,

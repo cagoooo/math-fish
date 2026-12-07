@@ -323,9 +323,9 @@ export class FishPondEngine {
     // Night-market marquee bulbs around pond rim (light up on 5+ combo!)
     this.marqueeBulbs = buildMarqueeBulbs(this.scene, POND_HALF_W, POND_HALF_D, 0.34);
 
-    // Cute P1 & P2 ceramic fish bowls beside the pond
-    this.scene.add(buildFishBowl(-(POND_HALF_W + 1.15), POND_HALF_D - 0.55, 0x38bdf8));
-    this.scene.add(buildFishBowl(POND_HALF_W + 1.15, POND_HALF_D - 0.55, 0xf97316));
+    // Cute P1 & P2 ceramic fish bowls right in front of the pond (always visible on desktop & mobile)
+    this.scene.add(buildFishBowl(-2.45, POND_HALF_D + 0.82, 0x38bdf8));
+    this.scene.add(buildFishBowl(2.45, POND_HALF_D + 0.82, 0xf97316));
   }
 
   private createNetController(player: 1 | 2, charId: CharacterId, startPos: THREE.Vector3): NetController {
@@ -792,9 +792,9 @@ export class FishPondEngine {
       jumpBody.position.copy(nearest.pos);
       this.scene.add(jumpBody);
       const bowlTarget = new THREE.Vector3(
-        player === 1 ? -(POND_HALF_W + 1.15) : POND_HALF_W + 1.15,
+        player === 1 ? -2.45 : 2.45,
         0.18,
-        POND_HALF_D - 0.55,
+        POND_HALF_D + 0.82,
       );
       this.jumpingFishes.push({
         mesh: jumpBody,
