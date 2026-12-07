@@ -22,7 +22,7 @@ const appVersion = String(PKG.version || '1.0.0');
 const gitHash = getGitShortHash();
 // Deterministic per commit (no timestamp) to prevent false-positive SW updates on CI reruns
 const buildVersion = `${appVersion}-${gitHash}`;
-const notes = '低中年級預設關閉簡易方程、BGM 瘦身 78% 減輕教室 Wi-Fi 負擔、程式碼拆包秒開並加入魚碗跳躍與 5 連擊夜市跑馬燈';
+const notes = '3D 指哪撈哪精準點擊、開局 3-2-1 倒數、最後 10 秒 Fever Time 衝刺 1.5x、記住偏好與個人最高分、雙人錯題診斷切換、老師一鍵派題 QR Code';
 
 const swPath = path.join(DIST_DIR, 'sw.js');
 const htmlPath = path.join(DIST_DIR, 'index.html');

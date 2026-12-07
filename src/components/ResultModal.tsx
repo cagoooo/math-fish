@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Award,
   CheckCircle2,
   Home,
+  NotebookPen,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Target,
   Trophy,
 } from 'lucide-react';
@@ -13,6 +16,11 @@ import { buildDiagnostics } from '../engine/scoring';
 import type { BattleSnapshot, GameMode } from '../game/FishPondEngine';
 import { submitLeaderboardScore } from '../services/leaderboard';
 import { maskName } from '../utils/maskName';
+import {
+  loadLastMaskedAlias,
+  recordScorePersonalBest,
+  saveLastMaskedAlias,
+} from '../utils/storagePrefs';
 import { CharacterAvatar } from './CharacterAvatar';
 
 interface ResultModalProps {
@@ -41,11 +49,17 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   const [rawName, setRawName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedInfo, setSubmittedInfo] = useState<{ maskedName: string; source: 'cloud' | 'local' } | null>(null);
+  const [diagPlayer, setDiagPlayer] = useState<1 | 2>(1);
+  const [savedAlias] = useState(() => loadLastMaskedAlias());
+  const recordedPbRef = useRef(false);
+  const [pbInfo, setPbInfo] = useState<{ isNewRecord: boolean; previousBest: number; currentBest: number } | null>(null);
 
   const p1Char = getCharacterById(p1CharId);
   const p2Char = getCharacterById(p2CharId);
   const diag = buildDiagnostics(snapshot.p1);
   const p2Diag = buildDiagnostics(snapshot.p2);
+  const activeDiag = mode === 'duel' && diagPlayer === 2 ? p2Diag : diag;
+  const activeDiagLabel = mode === 'duel' ? (diagPlayer === 1 ? `P1・${p1Char.name}` : `P2・${p2Char.name}`) : 'P1';
 
   const winnerBanner =
     snapshot.p1.score > snapshot.p2.score
@@ -63,6 +77,12 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   const submitTargetStats = bestIsP2 ? snapshot.p2 : snapshot.p1;
   const submitTargetDiag = bestIsP2 ? p2Diag : diag;
 
+  useEffect(() => {
+    if (recordedPbRef.current) return;
+    recordedPbRef.current = true;
+    setPbInfo(recordScorePersonalBest(bestScore));
+  }, [bestScore]);
+
   const previewMasked = rawName.trim() ? maskName(rawName) : '（未輸入將顯示為：活魚小選手）';
 
   const handleSubmitScore = async (e: React.FormEvent) => {
@@ -70,8 +90,10 @@ export const ResultModal: React.FC<ResultModalProps> = ({
     if (submitting || submittedInfo) return;
     setSubmitting(true);
     try {
+      const effectiveName = rawName.trim() || '活魚小選手';
+      saveLastMaskedAlias(effectiveName);
       const saved = await submitLeaderboardScore({
-        rawPlayerName: rawName.trim() || '活魚小選手',
+        rawPlayerName: effectiveName,
         score: submitTargetStats.score,
         accuracyPercent: submitTargetDiag.accuracyPercent,
         maxCombo: submitTargetStats.maxCombo,
@@ -91,6 +113,24 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         <div className="result-hero">
           <span className="badge badge--gold">🏮 石門夜市撈魚對戰結算</span>
           <h2>{winnerBanner}</h2>
+          {pbInfo && bestScore > 0 && (
+            <div className={`pb-badge ${pbInfo.isNewRecord ? 'is-new' : ''}`}>
+              {pbInfo.isNewRecord ? (
+                <>
+                  <Sparkles size={15} />
+                  <span>
+                    🎉 突破本機最高分紀錄！（{pbInfo.currentBest} 分
+                    {pbInfo.previousBest > 0 ? `，原紀錄 ${pbInfo.previousBest} 分` : ''}）
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Award size={15} />
+                  <span>🏅 本機個人最高紀錄：{pbInfo.currentBest} 分</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Scoreboard Comparison */}
@@ -125,31 +165,55 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 
         {/* Learning Diagnostics Card */}
         <div className="diag-card">
-          <h3>
-            <Target size={18} /> P1 數學學習診斷卡
-          </h3>
+          <div className="diag-header-row">
+            <h3>
+              <Target size={18} /> {activeDiagLabel} 數學學習診斷卡
+            </h3>
+            {mode === 'duel' && (
+              <div className="diag-tabs" role="tablist" aria-label="切換查看選手診斷">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={diagPlayer === 1}
+                  className={`diag-tab-btn ${diagPlayer === 1 ? 'is-active' : ''}`}
+                  onClick={() => setDiagPlayer(1)}
+                >
+                  P1 診斷 ({diag.accuracyPercent}%)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={diagPlayer === 2}
+                  className={`diag-tab-btn ${diagPlayer === 2 ? 'is-active' : ''}`}
+                  onClick={() => setDiagPlayer(2)}
+                >
+                  P2 診斷 ({p2Diag.accuracyPercent}%)
+                </button>
+              </div>
+            )}
+          </div>
           <div className="diag-kpis">
             <div className="kpi-box">
               <span>答題正確率</span>
-              <strong>{diag.accuracyPercent}%</strong>
+              <strong>{activeDiag.accuracyPercent}%</strong>
             </div>
             <div className="kpi-box">
               <span>平均思考秒數</span>
-              <strong>{diag.avgReactionSec} 秒</strong>
+              <strong>{activeDiag.avgReactionSec} 秒</strong>
             </div>
             <div className="kpi-box">
               <span>最高連擊</span>
-              <strong>{diag.maxCombo} Combo</strong>
+              <strong>{activeDiag.maxCombo} Combo</strong>
             </div>
             <div className="kpi-box">
               <span>石門黃金活魚</span>
-              <strong>{diag.goldenCaught} 條</strong>
+              <strong>{activeDiag.goldenCaught} 條</strong>
             </div>
           </div>
 
-          {diag.categoryBreakdown.length > 0 && (
+          {activeDiag.categoryBreakdown.length > 0 && (
             <div className="cat-bars">
-              {diag.categoryBreakdown.map((item) => (
+              {activeDiag.categoryBreakdown.map((item) => (
                 <div key={item.category} className="cat-bar-row">
                   <span className="cat-bar-label">{CATEGORY_LABELS[item.category]}</span>
                   <div className="cat-bar-track">
@@ -174,18 +238,36 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             </div>
           )}
 
-          {diag.weakestCategory ? (
+          {activeDiag.wrongRecords.length > 0 && (
+            <div className="wrong-notes">
+              <div className="wrong-notes-title">
+                <NotebookPen size={15} />
+                <strong>本局錯題小筆記（共 {activeDiag.wrongRecords.length} 題，看看剛剛差在哪裡！）</strong>
+              </div>
+              <ul className="wrong-notes-list">
+                {activeDiag.wrongRecords.slice(0, 6).map((rec, i) => (
+                  <li key={`${rec.prompt}-${i}`} className="wrong-note-item">
+                    <span className="wrong-note-q">{rec.prompt}</span>
+                    <span className="wrong-note-picked">誤撈 {rec.pickedValue}</span>
+                    <span className="wrong-note-ans">正解 {rec.correctAnswer}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {activeDiag.weakestCategory ? (
             <div className="weakness-callout">
               <div>
                 <strong>💡 老師的學習小建議：</strong>
-                這場在「<b>{CATEGORY_LABELS[diag.weakestCategory]}</b>」最容易卡關，趁手感正熱再專攻一局吧！
+                這場在「<b>{CATEGORY_LABELS[activeDiag.weakestCategory]}</b>」最容易卡關，趁手感正熱再專攻一局吧！
               </div>
               <button
                 type="button"
                 className="weakness-btn"
-                onClick={() => onTrainWeakness(diag.weakestCategory!)}
+                onClick={() => onTrainWeakness(activeDiag.weakestCategory!)}
               >
-                🎯 專攻「{CATEGORY_LABELS[diag.weakestCategory]}」再戰一局
+                🎯 專攻「{CATEGORY_LABELS[activeDiag.weakestCategory]}」再戰一局
               </button>
             </div>
           ) : (
@@ -228,6 +310,16 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                   placeholder="輸入班級姓名或暱稱（例：30503林小明 或 小安）"
                   className="name-input"
                 />
+                {savedAlias && rawName.trim() !== savedAlias && (
+                  <button
+                    type="button"
+                    className="alias-chip"
+                    onClick={() => setRawName(savedAlias)}
+                    title="只會記住去識別化後的代稱，絕不保留完整真實姓名"
+                  >
+                    沿用上次：{savedAlias}
+                  </button>
+                )}
                 <button type="submit" className="submit-btn" disabled={submitting}>
                   {submitting ? '上傳中...' : '送出上榜'}
                 </button>

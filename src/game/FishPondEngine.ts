@@ -15,9 +15,13 @@ import { soundEngine } from '../audio/soundEngine';
 import {
   buildFishBowl,
   buildMarqueeBulbs,
+  findHitFishId,
   separateFishNeighbors,
+  spawnFloatingText3D,
+  updateFloatingTexts3D,
   updateJumpingFishes,
   updateMarqueeBulbs,
+  type FloatingText3D,
   type JumpingFishEffect,
   type MarqueeBulb,
 } from './pondEffects';
@@ -44,6 +48,8 @@ export interface BattleSnapshot {
   feedbacks: FloatingFeedback[];
   paused: boolean;
   finished: boolean;
+  countdownText: string | null;
+  isFever: boolean;
 }
 
 interface PondFish {
@@ -106,8 +112,16 @@ export class FishPondEngine {
   private fishes: PondFish[] = [];
   private particles: SplashParticle[] = [];
   private jumpingFishes: JumpingFishEffect[] = [];
+  private floatingTexts: FloatingText3D[] = [];
   private marqueeBulbs: MarqueeBulb[] = [];
   private waterMesh!: THREE.Mesh;
+  private baseCamPos = new THREE.Vector3(0, 10.6, 8.6);
+  private shakeTimer = 0;
+  private assetsReady = false;
+  private countdownActive = true;
+  private countdownTimer = 0;
+  private loadingGuardSec = 0;
+  private lastCountdownLabel: string | null = '準備魚池中...';
 
   private net1!: NetController;
   private net2!: NetController;
@@ -206,16 +220,19 @@ export class FishPondEngine {
       const clampedDist = THREE.MathUtils.clamp(distNeeded, 15.5, 25.5);
 
       // Steep top-down angle maximizes playable pond visibility between top HUD & bottom bar
-      this.camera.position.set(0, clampedDist * 0.92, clampedDist * 0.40);
+      this.baseCamPos.set(0, clampedDist * 0.92, clampedDist * 0.40);
+      this.camera.position.copy(this.baseCamPos);
       // Shift lookAt slightly toward -Z so pond sits cleanly centered below the top HUD
       this.camera.lookAt(0, 0, -0.55);
     } else if (aspect < 1.25) {
       // Square / tablet viewport
-      this.camera.position.set(0, 12.2, 9.6);
+      this.baseCamPos.set(0, 12.2, 9.6);
+      this.camera.position.copy(this.baseCamPos);
       this.camera.lookAt(0, 0, 0.1);
     } else {
       // Wide desktop / classroom interactive whiteboard
-      this.camera.position.set(0, 10.6, 8.6);
+      this.baseCamPos.set(0, 10.6, 8.6);
+      this.camera.position.copy(this.baseCamPos);
       this.camera.lookAt(0, 0, 0.25);
     }
   }
@@ -455,6 +472,8 @@ export class FishPondEngine {
 
     // Spawn initial 7 fish wave matching currentQuestion
     this.respawnAnswerWave();
+    this.assetsReady = true;
+    this.emitSnapshot(true);
   }
 
   private makeNumberSprite(text: string, isGolden: boolean, isItem = false): THREE.Sprite {
@@ -581,12 +600,16 @@ export class FishPondEngine {
       const x = Math.cos(angle) * rx;
       const z = Math.sin(angle) * rz;
 
+      const fishId = this.fishSeq++;
       const root = new THREE.Group();
+      root.userData.fishId = fishId;
       const body = this.createFishMesh(slot.kind);
+      body.userData.fishId = fishId;
       root.add(body);
 
       const labelHeights = [0.84, 1.04, 1.20];
       const labelSprite = this.makeNumberSprite(String(slot.value), slot.kind === 'golden', false);
+      labelSprite.userData.fishId = fishId;
       labelSprite.position.set(0, labelHeights[idx % labelHeights.length], 0);
       root.add(labelSprite);
 
@@ -596,7 +619,7 @@ export class FishPondEngine {
       const dir = Math.random() * Math.PI * 2;
       const speed = slot.kind === 'golden' ? 2.15 : 1.45 + Math.random() * 0.7;
       this.fishes.push({
-        id: this.fishSeq++,
+        id: fishId,
         mesh: root,
         labelSprite,
         kind: slot.kind,
@@ -619,11 +642,15 @@ export class FishPondEngine {
     const powerUp: PowerUpType = Math.random() < 0.5 ? 'repair' : 'freeze';
     const label = powerUp === 'repair' ? '🩹修網' : '❄️冰凍';
 
+    const fishId = this.fishSeq++;
     const root = new THREE.Group();
+    root.userData.fishId = fishId;
     const body = this.createFishMesh('item');
+    body.userData.fishId = fishId;
     root.add(body);
 
     const sprite = this.makeNumberSprite(label, false, true);
+    sprite.userData.fishId = fishId;
     sprite.position.set(0, 0.98, 0);
     root.add(sprite);
 
@@ -634,7 +661,7 @@ export class FishPondEngine {
     this.scene.add(root);
 
     this.fishes.push({
-      id: this.fishSeq++,
+      id: fishId,
       mesh: root,
       labelSprite: sprite,
       kind: 'item',
@@ -732,8 +759,8 @@ export class FishPondEngine {
     this.virtualInput[player] = { dx, dy };
   }
 
-  public triggerScoop(player: 1 | 2): void {
-    if (this.paused || this.finished) return;
+  public triggerScoop(player: 1 | 2, forcedFishId?: number | null): void {
+    if (this.countdownActive || this.paused || this.finished) return;
     const net = player === 1 ? this.net1 : this.net2;
     if (net.cooldownSec > 0 || net.dipTimer > 0.08) return;
 
@@ -741,15 +768,20 @@ export class FishPondEngine {
     soundEngine.playSplash();
     this.spawnSplash(net.pos, 0xbae6fd, 8);
 
-    // Find nearest alive fish within scoop radius
+    // Prioritize direct 3D mesh/sprite raycast hit ("指哪撈哪"), then fall back to nearest fish in net radius
     let nearest: PondFish | null = null;
-    let bestDist = net.scoopRadius;
-    for (const f of this.fishes) {
-      if (!f.alive) continue;
-      const d = Math.hypot(f.pos.x - net.pos.x, f.pos.z - net.pos.z);
-      if (d <= bestDist) {
-        bestDist = d;
-        nearest = f;
+    if (typeof forcedFishId === 'number') {
+      nearest = this.fishes.find((f) => f.alive && f.id === forcedFishId) ?? null;
+    }
+    if (!nearest) {
+      let bestDist = net.scoopRadius;
+      for (const f of this.fishes) {
+        if (!f.alive) continue;
+        const d = Math.hypot(f.pos.x - net.pos.x, f.pos.z - net.pos.z);
+        if (d <= bestDist) {
+          bestDist = d;
+          nearest = f;
+        }
       }
     }
 
@@ -806,11 +838,13 @@ export class FishPondEngine {
       });
 
       const prevScore = player === 1 ? this.p1Stats.score : this.p2Stats.score;
+      const isFever = this.timeLeftSec <= 10;
       const updated = recordAttempt(player === 1 ? this.p1Stats : this.p2Stats, {
         category: this.currentQuestion.category,
         correct: true,
         reactionMs,
         isGolden,
+        isFever,
       });
       if (player === 1) this.p1Stats = updated;
       else this.p2Stats = updated;
@@ -818,6 +852,13 @@ export class FishPondEngine {
       const gained = updated.score - prevScore;
       soundEngine.playCorrect(updated.combo, isGolden);
       this.spawnSplash(nearest.pos, isGolden ? 0xfacc15 : 0x34d399, isGolden ? 26 : 16);
+      spawnFloatingText3D(
+        this.scene,
+        this.floatingTexts,
+        nearest.pos,
+        isGolden ? `✨+${gained}` : isFever ? `🔥+${gained}` : `+${gained}`,
+        isGolden ? '#fde047' : isFever ? '#fdba74' : '#4ade80',
+      );
       this.pushFeedback(
         player,
         isGolden ? `✨石門黃金活魚 +${gained}` : `🎯 +${gained}${updated.combo >= 3 ? ` (${updated.combo}連擊!)` : ''}`,
@@ -835,11 +876,16 @@ export class FishPondEngine {
         correct: false,
         reactionMs,
         isGolden: false,
+        prompt: this.currentQuestion.prompt,
+        pickedValue: nearest.value,
+        correctAnswer: this.currentQuestion.answer,
       });
       if (player === 1) this.p1Stats = updated;
       else this.p2Stats = updated;
 
+      this.shakeTimer = 0.22;
       this.spawnSplash(nearest.pos, 0xf87171, 14);
+      spawnFloatingText3D(this.scene, this.floatingTexts, nearest.pos, '❌ -20', '#fb7185');
       if (updated.netHp <= 0) {
         soundEngine.playNetBreak();
         net.cooldownSec = 1.5;
@@ -864,6 +910,15 @@ export class FishPondEngine {
     this.emitSnapshot(true);
   }
 
+  private computeCountdownText(): string | null {
+    if (!this.countdownActive) return null;
+    if (!this.assetsReady) return '準備魚池中...';
+    if (this.countdownTimer < 0.7) return '3';
+    if (this.countdownTimer < 1.4) return '2';
+    if (this.countdownTimer < 2.1) return '1';
+    return '開撈！';
+  }
+
   private getSnapshot(): BattleSnapshot {
     return {
       timeLeftSec: Math.max(0, this.timeLeftSec),
@@ -876,6 +931,8 @@ export class FishPondEngine {
       feedbacks: this.feedbacks,
       paused: this.paused,
       finished: this.finished,
+      countdownText: this.computeCountdownText(),
+      isFever: !this.countdownActive && this.timeLeftSec <= 10 && this.timeLeftSec > 0,
     };
   }
 
@@ -902,8 +959,22 @@ export class FishPondEngine {
     return hit;
   }
 
+  private findTappedFish(clientX: number, clientY: number): PondFish | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const targets = this.fishes.filter((f) => f.alive).map((f) => f.mesh);
+    const hitId = findHitFishId(this.raycaster, targets);
+    if (hitId === null) return null;
+    return this.fishes.find((f) => f.alive && f.id === hitId) ?? null;
+  }
+
   private onPointerMove = (e: PointerEvent) => {
-    if (this.paused || this.finished) return;
+    if (this.countdownActive || this.paused || this.finished) return;
     if (this.opts.mode !== 'ai') return; // Duel uses keyboard or virtual joysticks / tap-side
     const hit = this.projectPointerToPond(e.clientX, e.clientY);
     if (hit) {
@@ -912,19 +983,26 @@ export class FishPondEngine {
   };
 
   private onPointerDown = (e: PointerEvent) => {
-    if (this.paused || this.finished) return;
-    const hit = this.projectPointerToPond(e.clientX, e.clientY);
+    if (this.countdownActive || this.paused || this.finished) return;
+    const tappedFish = this.findTappedFish(e.clientX, e.clientY);
+    const hit = tappedFish
+      ? new THREE.Vector3(
+          THREE.MathUtils.clamp(tappedFish.pos.x, -POND_HALF_W + 0.45, POND_HALF_W - 0.45),
+          0.16,
+          THREE.MathUtils.clamp(tappedFish.pos.z, -POND_HALF_D + 0.35, POND_HALF_D - 0.35),
+        )
+      : this.projectPointerToPond(e.clientX, e.clientY);
     if (!hit) return;
 
     if (this.opts.mode === 'ai') {
       this.net1.pos.copy(hit);
-      this.triggerScoop(1);
+      this.triggerScoop(1, tappedFish?.id ?? null);
     } else {
       // In duel touch mode: tapping left half moves & scoops P1, tapping right half moves & scoops P2!
       const player: 1 | 2 = hit.x < 0 ? 1 : 2;
       const net = player === 1 ? this.net1 : this.net2;
       net.pos.copy(hit);
-      this.triggerScoop(player);
+      this.triggerScoop(player, tappedFish?.id ?? null);
     }
   };
 
@@ -1136,6 +1214,38 @@ export class FishPondEngine {
 
     // 100% hard-freeze simulation while paused or finished!
     if (!this.paused && !this.finished) {
+      if (this.countdownActive) {
+        if (!this.assetsReady) {
+          this.loadingGuardSec += dt;
+          if (this.loadingGuardSec >= 2.2) {
+            if (this.fishes.length === 0) this.respawnAnswerWave();
+            this.assetsReady = true;
+          }
+        } else {
+          this.countdownTimer += dt;
+          const label = this.computeCountdownText();
+          if (label && label !== this.lastCountdownLabel) {
+            this.lastCountdownLabel = label;
+            if (label === '3' || label === '2' || label === '1') {
+              soundEngine.playTick(label === '1');
+            } else if (label === '開撈！') {
+              soundEngine.playPowerUp();
+            }
+            this.emitSnapshot(true);
+          }
+          if (this.countdownTimer >= 2.6) {
+            this.countdownActive = false;
+            this.questionSpawnTime = performance.now();
+            this.emitSnapshot(true);
+          }
+        }
+        this.updateFishes(dt * 0.35, elapsedSec);
+        this.animateWater(elapsedSec);
+        updateMarqueeBulbs(this.marqueeBulbs, elapsedSec, false, false);
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+
       this.timeLeftSec = Math.max(0, this.timeLeftSec - dt);
 
       const whole = Math.ceil(this.timeLeftSec);
@@ -1161,12 +1271,26 @@ export class FishPondEngine {
       this.updateFishes(dt, elapsedSec);
       this.updateParticles(dt);
       this.jumpingFishes = updateJumpingFishes(this.scene, this.jumpingFishes, dt);
+      this.floatingTexts = updateFloatingTexts3D(this.scene, this.floatingTexts, dt);
       this.animateWater(elapsedSec);
       updateMarqueeBulbs(
         this.marqueeBulbs,
         elapsedSec,
         this.p1Stats.combo >= 5 || this.p2Stats.combo >= 5,
+        this.timeLeftSec <= 10,
       );
+
+      if (this.shakeTimer > 0) {
+        this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+        const amp = (this.shakeTimer / 0.22) * 0.14;
+        this.camera.position.set(
+          this.baseCamPos.x + (Math.random() - 0.5) * amp * 2,
+          this.baseCamPos.y + (Math.random() - 0.5) * amp,
+          this.baseCamPos.z + (Math.random() - 0.5) * amp,
+        );
+      } else {
+        this.camera.position.copy(this.baseCamPos);
+      }
 
       if (this.timeLeftSec <= 0) {
         this.finished = true;

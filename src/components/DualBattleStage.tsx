@@ -62,6 +62,7 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [bgmTrack, setBgmTrack] = useState(() => soundEngine.getCurrentBgmTrack());
   const [flipP2Tabletop, setFlipP2Tabletop] = useState(false);
+  const [countdownText, setCountdownText] = useState<string | null>('準備魚池中...');
 
   useEffect(() => {
     return soundEngine.subscribe(() => {
@@ -130,6 +131,18 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
 
     let lastTickMs = performance.now();
     let lastWholeSec = Math.ceil(timeLeftRef.current);
+    let waitElapsed = 0;
+    let cdElapsed = 0;
+    let cdActive = true;
+    let cdLastLabel: string | null = '準備魚池中...';
+    setCountdownText('準備魚池中...');
+
+    const getCdLabel = (sec: number) => {
+      if (sec < 0.7) return '3';
+      if (sec < 1.4) return '2';
+      if (sec < 2.1) return '1';
+      return '開撈！';
+    };
 
     const timerId = window.setInterval(() => {
       const now = performance.now();
@@ -137,7 +150,36 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
       lastTickMs = now;
       if (pausedRef.current || finishedRef.current) return;
 
+      if (cdActive) {
+        const ready = (e1.isAssetsReady() && e2.isAssetsReady()) || waitElapsed >= 2.2;
+        if (!ready) {
+          waitElapsed += dt;
+          return;
+        }
+        cdElapsed += dt;
+        const label = getCdLabel(cdElapsed);
+        if (label !== cdLastLabel) {
+          cdLastLabel = label;
+          setCountdownText(label);
+          if (label === '3' || label === '2' || label === '1') {
+            soundEngine.playTick(label === '1');
+          } else if (label === '開撈！') {
+            soundEngine.playPowerUp();
+          }
+        }
+        if (cdElapsed >= 2.6) {
+          cdActive = false;
+          setCountdownText(null);
+          e1.setCountdownHold(false);
+          e2.setCountdownHold(false);
+        }
+        return;
+      }
+
       timeLeftRef.current = Math.max(0, timeLeftRef.current - dt);
+      const isFeverNow = timeLeftRef.current <= 10 && timeLeftRef.current > 0;
+      e1.setFever(isFeverNow);
+      e2.setFever(isFeverNow);
       const whole = Math.ceil(timeLeftRef.current);
       if (whole < lastWholeSec) {
         lastWholeSec = whole;
@@ -148,6 +190,8 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
       if (timeLeftRef.current <= 0) {
         finishedRef.current = true;
         setFinished(true);
+        e1.setFever(false);
+        e2.setFever(false);
         e1.setFinished();
         e2.setFinished();
         soundEngine.playVictory();
@@ -162,6 +206,8 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
           feedbacks: [],
           paused: false,
           finished: true,
+          countdownText: null,
+          isFever: false,
         });
       }
     }, 100);
@@ -303,10 +349,13 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
 
         {/* Shimen Night Market Center Divider + Shared Timer & Controls */}
         <div className="dual-divider">
-          <div className={`dual-center-timer ${timeLeftSec <= 10 ? 'is-urgent' : ''}`}>
+          <div className={`dual-center-timer ${timeLeftSec <= 10 ? 'is-urgent is-fever' : ''}`}>
             <span className="dual-rule-tag">
               {duelRule === 'race' ? '⚡ 同題搶答' : '🎯 各自衝分'}
             </span>
+            {!countdownText && timeLeftSec <= 10 && timeLeftSec > 0 && (
+              <span className="fever-badge">🔥 衝刺 ×1.5</span>
+            )}
             <strong>⏱ {formatTime(timeLeftSec)}</strong>
           </div>
           <div className="dual-center-controls">
@@ -338,6 +387,18 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
 
         {renderPane(2, p2State, p2Char, p2HostRef, flipP2Tabletop)}
       </div>
+
+      {/* Opening 3-2-1 Countdown Overlay */}
+      {countdownText && !finished && (
+        <div className="countdown-overlay" aria-live="polite">
+          <div className={`countdown-badge ${countdownText === '開撈！' ? 'is-go' : ''}`}>
+            {countdownText}
+          </div>
+          {countdownText !== '準備魚池中...' && (
+            <p className="countdown-sub">雙池對決即將開始！各自點選正確數字魚</p>
+          )}
+        </div>
+      )}
 
       {/* Hard-Freeze Pause Modal */}
       {paused && !finished && (

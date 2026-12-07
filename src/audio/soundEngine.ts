@@ -18,6 +18,8 @@
  * - SFX victory:  "Victory Fanfare" by Universfield
  */
 
+import { loadAudioPrefs, saveAudioPrefs } from '../utils/storagePrefs';
+
 export type SfxKind =
   | 'click'
   | 'splash'
@@ -103,6 +105,10 @@ class SoundEngine {
   private listeners = new Set<() => void>();
 
   constructor() {
+    const saved = loadAudioPrefs();
+    this.muted = saved.muted;
+    this.bgmEnabled = saved.bgmEnabled;
+
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       // Unlock iOS/Android audio hardware on the very first user gesture
       const onFirstGesture = () => {
@@ -292,6 +298,7 @@ class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    saveAudioPrefs({ muted: this.muted, bgmEnabled: this.bgmEnabled });
     if (this.muted) {
       this.pauseBgmInternal();
     } else {
@@ -306,6 +313,7 @@ class SoundEngine {
 
   public toggleBgm(): boolean {
     this.bgmEnabled = !this.bgmEnabled;
+    saveAudioPrefs({ muted: this.muted, bgmEnabled: this.bgmEnabled });
     if (!this.bgmEnabled) {
       this.pauseBgmInternal();
     } else if (!this.muted && this.bgmDesiredPlaying) {

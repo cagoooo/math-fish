@@ -15,6 +15,15 @@ export interface MarqueeBulb {
   index: number;
 }
 
+export interface FloatingText3D {
+  sprite: THREE.Sprite;
+  mat: THREE.SpriteMaterial;
+  tex: THREE.CanvasTexture;
+  elapsed: number;
+  duration: number;
+  startY: number;
+}
+
 /**
  * 在魚池木框旁建立一個可愛的石門夜市撈金魚小魚碗，撈中的金魚會跳進來！
  */
@@ -116,14 +125,15 @@ export function buildMarqueeBulbs(
 const FESTIVE_PALETTE = [0xfef08a, 0x38bdf8, 0xf97316, 0x4ade80, 0xf472b6];
 
 /**
- * 平常散發溫暖微光；連擊達 5 以上時點亮石門夜市彩虹金色跑馬燈！
+ * 平常散發溫暖微光；連擊達 5 以上或最後 10 秒 Fever Time 點亮石門夜市彩虹金色跑馬燈！
  */
 export function updateMarqueeBulbs(
   bulbs: MarqueeBulb[],
   elapsedSec: number,
   highComboActive: boolean,
+  isFeverActive = false,
 ): void {
-  if (!highComboActive) {
+  if (!highComboActive && !isFeverActive) {
     for (const b of bulbs) {
       b.mat.emissive.setHex(0xf59e0b);
       b.mat.emissiveIntensity = 0.35 + Math.sin(elapsedSec * 2.2 + b.index * 0.5) * 0.12;
@@ -132,14 +142,15 @@ export function updateMarqueeBulbs(
     return;
   }
 
-  const head = Math.floor(elapsedSec * 10) % Math.max(1, bulbs.length);
+  const speed = isFeverActive ? 18 : 10;
+  const head = Math.floor(elapsedSec * speed) % Math.max(1, bulbs.length);
   for (const b of bulbs) {
     const dist = (b.index - head + bulbs.length) % bulbs.length;
-    const isLit = dist < 4;
-    const paletteHex = FESTIVE_PALETTE[(b.index + Math.floor(elapsedSec * 3)) % FESTIVE_PALETTE.length];
-    b.mat.emissive.setHex(isLit ? paletteHex : 0xd97706);
-    b.mat.emissiveIntensity = isLit ? 2.1 : 0.45;
-    b.mesh.scale.setScalar(isLit ? 1.32 : 0.95);
+    const isLit = dist < (isFeverActive ? 6 : 4);
+    const paletteHex = FESTIVE_PALETTE[(b.index + Math.floor(elapsedSec * (isFeverActive ? 6 : 3))) % FESTIVE_PALETTE.length];
+    b.mat.emissive.setHex(isLit ? paletteHex : isFeverActive ? 0xf59e0b : 0xd97706);
+    b.mat.emissiveIntensity = isLit ? (isFeverActive ? 2.6 : 2.1) : (isFeverActive ? 0.8 : 0.45);
+    b.mesh.scale.setScalar(isLit ? (isFeverActive ? 1.45 : 1.32) : 0.95);
   }
 }
 
@@ -194,4 +205,103 @@ export function separateFishNeighbors<T extends { id: number; alive: boolean; po
       fish.pos.z += (dz / dist) * push;
     }
   }
+}
+
+/**
+ * 3D 撈魚微回饋飄字（例如「+150」、「❌ -20」），讓玩家在視線不離魚池下立刻看到結果。
+ */
+export function spawnFloatingText3D(
+  scene: THREE.Scene,
+  list: FloatingText3D[],
+  pos: THREE.Vector3,
+  text: string,
+  color = '#fde047',
+): void {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 110;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.font = '900 54px "Noto Sans TC", "PingFang TC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
+  ctx.fillStyle = color;
+  ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 1,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  const startY = Math.max(1.25, pos.y + 1.25);
+  sprite.position.set(pos.x, startY, pos.z);
+  sprite.scale.set(2.55, 0.88, 1);
+  sprite.renderOrder = 999;
+  scene.add(sprite);
+
+  list.push({
+    sprite,
+    mat,
+    tex,
+    elapsed: 0,
+    duration: 0.78,
+    startY,
+  });
+}
+
+export function updateFloatingTexts3D(
+  scene: THREE.Scene,
+  list: FloatingText3D[],
+  dt: number,
+): FloatingText3D[] {
+  const remaining: FloatingText3D[] = [];
+  for (const item of list) {
+    item.elapsed += dt;
+    const t = Math.min(1, item.elapsed / item.duration);
+    item.sprite.position.y = item.startY + t * 1.35;
+    const popScale = t < 0.2 ? 0.8 + (t / 0.2) * 0.35 : 1.15 - (t - 0.2) * 0.15;
+    item.sprite.scale.set(2.55 * popScale, 0.88 * popScale, 1);
+    item.mat.opacity = t < 0.55 ? 1 : Math.max(0, 1 - (t - 0.55) / 0.45);
+
+    if (t >= 1) {
+      scene.remove(item.sprite);
+      item.mat.dispose();
+      item.tex.dispose();
+    } else {
+      remaining.push(item);
+    }
+  }
+  return remaining;
+}
+
+/**
+ * 沿著 Raycast 命中目標或其父節點向上尋找 `userData.fishId`，達成「指哪撈哪」。
+ */
+export function findHitFishId(
+  raycaster: THREE.Raycaster,
+  targets: THREE.Object3D[],
+): number | null {
+  if (targets.length === 0) return null;
+  const hits = raycaster.intersectObjects(targets, true);
+  for (const hit of hits) {
+    let cur: THREE.Object3D | null = hit.object;
+    while (cur) {
+      const fishId = cur.userData?.fishId;
+      if (typeof fishId === 'number') {
+        return fishId;
+      }
+      cur = cur.parent;
+    }
+  }
+  return null;
 }

@@ -16,9 +16,13 @@ import { loadCachedGlbClone } from './glbLoaderCache';
 import {
   buildFishBowl,
   buildMarqueeBulbs,
+  findHitFishId,
   separateFishNeighbors,
+  spawnFloatingText3D,
+  updateFloatingTexts3D,
   updateJumpingFishes,
   updateMarqueeBulbs,
+  type FloatingText3D,
   type JumpingFishEffect,
   type MarqueeBulb,
 } from './pondEffects';
@@ -83,8 +87,14 @@ export class DualSinglePondEngine {
   private fishes: SoloFish[] = [];
   private particles: SplashDrop[] = [];
   private jumpingFishes: JumpingFishEffect[] = [];
+  private floatingTexts: FloatingText3D[] = [];
   private marqueeBulbs: MarqueeBulb[] = [];
   private waterMesh!: THREE.Mesh;
+  private baseCamPos = new THREE.Vector3(0, 11.4, 5.2);
+  private shakeTimer = 0;
+  private isFever = false;
+  private assetsReady = false;
+  private countdownHold = true;
 
   private netGroup!: THREE.Group;
   private netPaperMesh: THREE.Mesh | null = null;
@@ -168,7 +178,8 @@ export class DualSinglePondEngine {
     const distD = targetD / (2 * Math.tan(vFov / 2));
     const dist = THREE.MathUtils.clamp(Math.max(distW, distD * 0.92), 10.2, 22.0);
 
-    this.camera.position.set(0, dist * 0.91, dist * 0.42);
+    this.baseCamPos.set(0, dist * 0.91, dist * 0.42);
+    this.camera.position.copy(this.baseCamPos);
     this.camera.lookAt(0, 0, 0.05);
   }
 
@@ -353,6 +364,7 @@ export class DualSinglePondEngine {
     }
 
     this.respawnAnswerWave();
+    this.assetsReady = true;
   }
 
   private makeNumberSprite(text: string, isGolden: boolean, isItem = false): THREE.Sprite {
@@ -444,11 +456,16 @@ export class DualSinglePondEngine {
       const x = Math.cos(angle) * rx;
       const z = Math.sin(angle) * rz;
 
+      const fishId = this.fishSeq++;
       const root = new THREE.Group();
-      root.add(this.createFishMesh(slot.kind));
+      root.userData.fishId = fishId;
+      const body = this.createFishMesh(slot.kind);
+      body.userData.fishId = fishId;
+      root.add(body);
 
       const labelHeights = [0.82, 1.02, 1.18];
       const sprite = this.makeNumberSprite(String(slot.value), slot.kind === 'golden', false);
+      sprite.userData.fishId = fishId;
       sprite.position.set(0, labelHeights[idx % labelHeights.length], 0);
       root.add(sprite);
 
@@ -458,7 +475,7 @@ export class DualSinglePondEngine {
       const dir = Math.random() * Math.PI * 2;
       const speed = slot.kind === 'golden' ? 2.05 : 1.38 + Math.random() * 0.65;
       this.fishes.push({
-        id: this.fishSeq++,
+        id: fishId,
         mesh: root,
         labelSprite: sprite,
         kind: slot.kind,
@@ -477,9 +494,14 @@ export class DualSinglePondEngine {
     const powerUp: PowerUpType = Math.random() < 0.5 ? 'repair' : 'freeze';
     const label = powerUp === 'repair' ? '🩹修網' : '❄️冰凍';
 
+    const fishId = this.fishSeq++;
     const root = new THREE.Group();
-    root.add(this.createFishMesh('item'));
+    root.userData.fishId = fishId;
+    const body = this.createFishMesh('item');
+    body.userData.fishId = fishId;
+    root.add(body);
     const sprite = this.makeNumberSprite(label, false, true);
+    sprite.userData.fishId = fishId;
     sprite.position.set(0, 0.96, 0);
     root.add(sprite);
 
@@ -490,7 +512,7 @@ export class DualSinglePondEngine {
     this.scene.add(root);
 
     this.fishes.push({
-      id: this.fishSeq++,
+      id: fishId,
       mesh: root,
       labelSprite: sprite,
       kind: 'item',
@@ -515,6 +537,21 @@ export class DualSinglePondEngine {
 
   public setRotated180(val: boolean): void {
     this.rotated180 = val;
+  }
+
+  public isAssetsReady(): boolean {
+    return this.assetsReady;
+  }
+
+  public setCountdownHold(hold: boolean): void {
+    this.countdownHold = hold;
+    if (!hold) {
+      this.questionSpawnTime = performance.now();
+    }
+  }
+
+  public setFever(val: boolean): void {
+    this.isFever = val;
   }
 
   public setPaused(val: boolean): void {
@@ -570,21 +607,26 @@ export class DualSinglePondEngine {
     }, 1150);
   }
 
-  public triggerScoop(): void {
-    if (this.paused || this.finished || this.cooldownSec > 0 || this.netDipTimer > 0.08) return;
+  public triggerScoop(forcedFishId?: number | null): void {
+    if (this.countdownHold || this.paused || this.finished || this.cooldownSec > 0 || this.netDipTimer > 0.08) return;
 
     this.netDipTimer = 0.26;
     soundEngine.playSplash();
     this.spawnSplash(this.netPos, 0xbae6fd, 7);
 
     let nearest: SoloFish | null = null;
-    let bestDist = this.scoopRadius;
-    for (const f of this.fishes) {
-      if (!f.alive) continue;
-      const d = Math.hypot(f.pos.x - this.netPos.x, f.pos.z - this.netPos.z);
-      if (d <= bestDist) {
-        bestDist = d;
-        nearest = f;
+    if (typeof forcedFishId === 'number') {
+      nearest = this.fishes.find((f) => f.alive && f.id === forcedFishId) ?? null;
+    }
+    if (!nearest) {
+      let bestDist = this.scoopRadius;
+      for (const f of this.fishes) {
+        if (!f.alive) continue;
+        const d = Math.hypot(f.pos.x - this.netPos.x, f.pos.z - this.netPos.z);
+        if (d <= bestDist) {
+          bestDist = d;
+          nearest = f;
+        }
       }
     }
     if (!nearest) return;
@@ -632,11 +674,19 @@ export class DualSinglePondEngine {
         correct: true,
         reactionMs,
         isGolden,
+        isFever: this.isFever,
       });
       const gained = this.stats.score - prevScore;
       const waveAttack = shouldTriggerWaveRush(this.stats.combo);
       soundEngine.playCorrect(this.stats.combo, isGolden);
       this.spawnSplash(nearest.pos, isGolden ? 0xfacc15 : 0x34d399, isGolden ? 24 : 14);
+      spawnFloatingText3D(
+        this.scene,
+        this.floatingTexts,
+        nearest.pos,
+        isGolden ? `✨+${gained}` : this.isFever ? `🔥+${gained}` : `+${gained}`,
+        isGolden ? '#fde047' : this.isFever ? '#fdba74' : '#4ade80',
+      );
       this.pushFeedback(
         waveAttack
           ? `🌊 ${this.stats.combo}連擊！送出浪花 +${gained}`
@@ -654,8 +704,13 @@ export class DualSinglePondEngine {
         correct: false,
         reactionMs,
         isGolden: false,
+        prompt: this.currentQuestion.prompt,
+        pickedValue: nearest.value,
+        correctAnswer: this.currentQuestion.answer,
       });
+      this.shakeTimer = 0.22;
       this.spawnSplash(nearest.pos, 0xf87171, 12);
+      spawnFloatingText3D(this.scene, this.floatingTexts, nearest.pos, '❌ -20', '#fb7185');
       if (this.stats.netHp <= 0) {
         soundEngine.playNetBreak();
         this.cooldownSec = 1.5;
@@ -689,13 +744,36 @@ export class DualSinglePondEngine {
     return hit;
   }
 
+  private findTappedFish(clientX: number, clientY: number): SoloFish | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    let nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    let ny = -((clientY - rect.top) / rect.height) * 2 + 1;
+    if (this.rotated180) {
+      nx = -nx;
+      ny = -ny;
+    }
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
+    const targets = this.fishes.filter((f) => f.alive).map((f) => f.mesh);
+    const hitId = findHitFishId(this.raycaster, targets);
+    if (hitId === null) return null;
+    return this.fishes.find((f) => f.alive && f.id === hitId) ?? null;
+  }
+
   private onPointerDown = (e: PointerEvent) => {
-    if (this.paused || this.finished) return;
+    if (this.countdownHold || this.paused || this.finished) return;
     e.preventDefault();
-    const hit = this.projectPointerToPond(e.clientX, e.clientY);
+    const tappedFish = this.findTappedFish(e.clientX, e.clientY);
+    const hit = tappedFish
+      ? new THREE.Vector3(
+          THREE.MathUtils.clamp(tappedFish.pos.x, -POND_HALF_W + 0.4, POND_HALF_W - 0.4),
+          0.16,
+          THREE.MathUtils.clamp(tappedFish.pos.z, -POND_HALF_D + 0.35, POND_HALF_D - 0.35),
+        )
+      : this.projectPointerToPond(e.clientX, e.clientY);
     if (!hit) return;
     this.netPos.copy(hit);
-    this.triggerScoop();
+    this.triggerScoop(tappedFish?.id ?? null);
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -704,7 +782,7 @@ export class DualSinglePondEngine {
       e.preventDefault();
     }
     this.keys.add(code);
-    if (this.paused || this.finished) return;
+    if (this.countdownHold || this.paused || this.finished) return;
     if (this.opts.player === 1 && code === 'Space') {
       this.triggerScoop();
     } else if (this.opts.player === 2 && code === 'Enter') {
@@ -894,6 +972,14 @@ export class DualSinglePondEngine {
     const elapsedSec = now / 1000;
 
     if (!this.paused && !this.finished) {
+      if (this.countdownHold) {
+        this.updateFishes(dt * 0.35, elapsedSec);
+        this.animateWater(elapsedSec);
+        updateMarqueeBulbs(this.marqueeBulbs, elapsedSec, false, false);
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+
       if (this.freezeRemainingSec > 0) this.freezeRemainingSec = Math.max(0, this.freezeRemainingSec - dt);
       if (this.waveRushRemainingSec > 0) this.waveRushRemainingSec = Math.max(0, this.waveRushRemainingSec - dt);
 
@@ -907,8 +993,22 @@ export class DualSinglePondEngine {
       this.updateFishes(dt, elapsedSec);
       this.updateParticles(dt);
       this.jumpingFishes = updateJumpingFishes(this.scene, this.jumpingFishes, dt);
+      this.floatingTexts = updateFloatingTexts3D(this.scene, this.floatingTexts, dt);
       this.animateWater(elapsedSec);
-      updateMarqueeBulbs(this.marqueeBulbs, elapsedSec, this.stats.combo >= 5);
+      updateMarqueeBulbs(this.marqueeBulbs, elapsedSec, this.stats.combo >= 5, this.isFever);
+
+      if (this.shakeTimer > 0) {
+        this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+        const amp = (this.shakeTimer / 0.22) * 0.14;
+        this.camera.position.set(
+          this.baseCamPos.x + (Math.random() - 0.5) * amp * 2,
+          this.baseCamPos.y + (Math.random() - 0.5) * amp,
+          this.baseCamPos.z + (Math.random() - 0.5) * amp,
+        );
+      } else {
+        this.camera.position.copy(this.baseCamPos);
+      }
+
       this.emitState(false);
     }
 

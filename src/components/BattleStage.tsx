@@ -149,9 +149,10 @@ export const BattleStage: React.FC<BattleStageProps> = ({
             </div>
 
             {/* Center Lantern Equation Signboard */}
-            <div className={`question-lantern ${snap.timeLeftSec <= 10 ? 'is-urgent' : ''}`}>
+            <div className={`question-lantern ${snap.timeLeftSec <= 10 ? 'is-urgent' : ''} ${snap.isFever ? 'is-fever' : ''}`}>
               <div className="lantern-meta">
                 <span className="q-cat-pill">{CATEGORY_LABELS[snap.question.category]}</span>
+                {snap.isFever && <span className="fever-badge">🔥 衝刺 ×1.5</span>}
                 <span className="timer-pill">⏱ {formatTime(snap.timeLeftSec)}</span>
                 {snap.freezeRemainingSec > 0 && (
                   <span className="freeze-pill">
@@ -281,6 +282,18 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                 </div>
               </div>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Opening 3-2-1 Countdown Overlay */}
+      {snap?.countdownText && !snap.finished && (
+        <div className="countdown-overlay" aria-live="polite">
+          <div className={`countdown-badge ${snap.countdownText === '開撈！' ? 'is-go' : ''}`}>
+            {snap.countdownText}
+          </div>
+          {snap.countdownText !== '準備魚池中...' && (
+            <p className="countdown-sub">準備好紙網，看到正確答案直接點魚！</p>
           )}
         </div>
       )}

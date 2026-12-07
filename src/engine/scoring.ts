@@ -6,6 +6,13 @@ export interface CategoryStat {
   correct: number;
 }
 
+export interface WrongAttemptRecord {
+  prompt: string;
+  category: MathCategory;
+  pickedValue: number;
+  correctAnswer: number;
+}
+
 export interface PlayerBattleStats {
   characterId: CharacterId;
   score: number;
@@ -19,6 +26,7 @@ export interface PlayerBattleStats {
   correctCount: number;
   totalReactionMs: number;
   byCategory: Partial<Record<MathCategory, CategoryStat>>;
+  wrongRecords: WrongAttemptRecord[];
 }
 
 export interface AttemptPayload {
@@ -26,6 +34,10 @@ export interface AttemptPayload {
   correct: boolean;
   reactionMs: number;
   isGolden: boolean;
+  isFever?: boolean;
+  prompt?: string;
+  pickedValue?: number;
+  correctAnswer?: number;
 }
 
 export interface LearningDiagnostics {
@@ -42,6 +54,7 @@ export interface LearningDiagnostics {
     correct: number;
     accuracyPercent: number;
   }>;
+  wrongRecords: WrongAttemptRecord[];
 }
 
 export function createInitialPlayerStats(characterId: CharacterId): PlayerBattleStats {
@@ -59,6 +72,7 @@ export function createInitialPlayerStats(characterId: CharacterId): PlayerBattle
     correctCount: 0,
     totalReactionMs: 0,
     byCategory: {},
+    wrongRecords: [],
   };
 }
 
@@ -66,13 +80,15 @@ export function calculateCatchScore(params: {
   isGolden: boolean;
   comboAfterCatch: number;
   characterId: CharacterId;
+  isFever?: boolean;
 }): number {
   const char = getCharacterById(params.characterId);
   const base = params.isGolden ? 200 : 100;
   const tier = Math.floor(Math.max(0, params.comboAfterCatch) / char.comboStepSize);
   const comboMultiplier = Math.min(2.5, 1 + tier * 0.25);
   const goldenCharBonus = params.isGolden ? char.goldenBonusMultiplier : 1.0;
-  return Math.round(base * comboMultiplier * goldenCharBonus);
+  const feverMultiplier = params.isFever ? 1.5 : 1.0;
+  return Math.round(base * comboMultiplier * goldenCharBonus * feverMultiplier);
 }
 
 export function recordAttempt(
@@ -91,6 +107,7 @@ export function recordAttempt(
       isGolden: payload.isGolden,
       comboAfterCatch: nextCombo,
       characterId: prev.characterId,
+      isFever: payload.isFever,
     });
     return {
       ...prev,
@@ -108,6 +125,21 @@ export function recordAttempt(
     };
   }
 
+  const nextWrongRecords =
+    payload.prompt !== undefined &&
+    payload.pickedValue !== undefined &&
+    payload.correctAnswer !== undefined
+      ? [
+          ...prev.wrongRecords,
+          {
+            prompt: payload.prompt,
+            category: payload.category,
+            pickedValue: payload.pickedValue,
+            correctAnswer: payload.correctAnswer,
+          },
+        ]
+      : prev.wrongRecords;
+
   return {
     ...prev,
     score: Math.max(0, prev.score - 20),
@@ -119,6 +151,7 @@ export function recordAttempt(
       ...prev.byCategory,
       [payload.category]: nextCat,
     },
+    wrongRecords: nextWrongRecords,
   };
 }
 
@@ -153,5 +186,6 @@ export function buildDiagnostics(stats: PlayerBattleStats): LearningDiagnostics 
     goldenCaught: stats.goldenCaught,
     weakestCategory: weakest ? weakest.category : null,
     categoryBreakdown: breakdown,
+    wrongRecords: stats.wrongRecords ?? [],
   };
 }

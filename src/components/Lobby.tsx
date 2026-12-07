@@ -5,11 +5,13 @@ import {
   Clock,
   Eye,
   Play,
+  QrCode,
   Sliders,
   Sparkles,
   Swords,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import { CHARACTERS, getCharacterById, type CharacterId } from '../data/characters';
 import {
@@ -41,6 +43,9 @@ interface LobbyProps {
   onOpenGallery: (charId?: CharacterId) => void;
   onOpenLeaderboard: () => void;
   onOpenHowTo: () => void;
+  onOpenShareAssignment: () => void;
+  assignmentSummary: string | null;
+  onDismissAssignment: () => void;
 }
 
 const OP_ITEMS: Array<{ key: keyof MathOperationsConfig; label: string; symbol: string }> = [
@@ -73,6 +78,9 @@ export const Lobby: React.FC<LobbyProps> = ({
   onOpenGallery,
   onOpenLeaderboard,
   onOpenHowTo,
+  onOpenShareAssignment,
+  assignmentSummary,
+  onDismissAssignment,
 }) => {
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const previewEngineRef = useRef<CharacterPreview3D | null>(null);
@@ -147,11 +155,31 @@ export const Lobby: React.FC<LobbyProps> = ({
               <button type="button" className="ghost-btn" onClick={() => onOpenGallery(p1CharId)}>
                 <Eye size={16} /> AI 三視圖與道具
               </button>
+              <button type="button" className="ghost-btn" onClick={onOpenShareAssignment}>
+                <QrCode size={16} /> 派題連結 / QR
+              </button>
               <button type="button" className="ghost-btn ghost-btn--gold" onClick={onOpenLeaderboard}>
                 <Trophy size={16} /> 英雄榜
               </button>
             </div>
           </div>
+
+          {assignmentSummary && (
+            <div className="assign-banner" role="status">
+              <div className="assign-banner-text">
+                <strong>📌 已載入老師派發的練習任務：</strong>
+                <span>{assignmentSummary}</span>
+              </div>
+              <button
+                type="button"
+                className="assign-banner-close"
+                onClick={onDismissAssignment}
+                aria-label="關閉派題提示"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
 
           <h1 className="hero-title">
             <span className="hero-title__sub">🏮 石門夜市撈金魚 3D 數學競技場</span>
