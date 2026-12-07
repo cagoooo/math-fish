@@ -13,6 +13,15 @@ import {
 } from '../engine/scoring';
 import { soundEngine } from '../audio/soundEngine';
 import { loadCachedGlbClone } from './glbLoaderCache';
+import {
+  buildFishBowl,
+  buildMarqueeBulbs,
+  separateFishNeighbors,
+  updateJumpingFishes,
+  updateMarqueeBulbs,
+  type JumpingFishEffect,
+  type MarqueeBulb,
+} from './pondEffects';
 import type { PowerUpType } from './FishPondEngine';
 
 export interface PondFeedback {
@@ -73,6 +82,8 @@ export class DualSinglePondEngine {
   private templates: Record<string, THREE.Group> = {};
   private fishes: SoloFish[] = [];
   private particles: SplashDrop[] = [];
+  private jumpingFishes: JumpingFishEffect[] = [];
+  private marqueeBulbs: MarqueeBulb[] = [];
   private waterMesh!: THREE.Mesh;
 
   private netGroup!: THREE.Group;
@@ -253,6 +264,13 @@ export class DualSinglePondEngine {
       trim.position.set(x, 0.22, z);
       this.scene.add(trim);
     });
+
+    // Night-market marquee bulbs around each pond rim (light up on 5+ combo!)
+    this.marqueeBulbs = buildMarqueeBulbs(this.scene, POND_HALF_W, POND_HALF_D, 0.28);
+
+    // Player's ceramic fish bowl beside the pond corner
+    const bowlX = isP1 ? -(POND_HALF_W + 0.85) : POND_HALF_W + 0.85;
+    this.scene.add(buildFishBowl(bowlX, POND_HALF_D - 0.65, accentHex));
   }
 
   private buildPlayerNet(): void {
@@ -429,8 +447,9 @@ export class DualSinglePondEngine {
       const root = new THREE.Group();
       root.add(this.createFishMesh(slot.kind));
 
+      const labelHeights = [0.82, 1.02, 1.18];
       const sprite = this.makeNumberSprite(String(slot.value), slot.kind === 'golden', false);
-      sprite.position.set(0, 0.9, 0);
+      sprite.position.set(0, labelHeights[idx % labelHeights.length], 0);
       root.add(sprite);
 
       root.position.set(x, -0.22, z);
@@ -593,6 +612,20 @@ export class DualSinglePondEngine {
     if (nearest.isCorrect) {
       nearest.alive = false;
       this.scene.remove(nearest.mesh);
+      // Spawn joyful fish-into-bowl jump animation
+      const jumpBody = this.createFishMesh(nearest.kind);
+      jumpBody.position.copy(nearest.pos);
+      this.scene.add(jumpBody);
+      const bowlX = this.opts.player === 1 ? -(POND_HALF_W + 0.85) : POND_HALF_W + 0.85;
+      this.jumpingFishes.push({
+        mesh: jumpBody,
+        start: nearest.pos.clone(),
+        target: new THREE.Vector3(bowlX, 0.18, POND_HALF_D - 0.65),
+        elapsed: 0,
+        duration: 0.55,
+        startScale: nearest.kind === 'golden' ? 0.9 : 0.82,
+      });
+
       const prevScore = this.stats.score;
       this.stats = recordAttempt(this.stats, {
         category: this.currentQuestion.category,
@@ -791,18 +824,7 @@ export class DualSinglePondEngine {
       f.pos.z += f.vel.z * dt * speedFactor;
 
       // Keep fish labels cleanly separated inside each half-pond
-      for (const other of this.fishes) {
-        if (!other.alive || other.id === f.id) continue;
-        const dx = f.pos.x - other.pos.x;
-        const dz = f.pos.z - other.pos.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq > 0.001 && distSq < 2.4) {
-          const dist = Math.sqrt(distSq);
-          const push = ((1.55 - dist) / 1.55) * 1.65 * dt;
-          f.pos.x += (dx / dist) * push;
-          f.pos.z += (dz / dist) * push;
-        }
-      }
+      separateFishNeighbors(f, this.fishes, dt, 1.85);
 
       const boundX = POND_HALF_W - 0.5;
       const boundZ = POND_HALF_D - 0.48;
@@ -884,7 +906,9 @@ export class DualSinglePondEngine {
       this.updateNet(dt);
       this.updateFishes(dt, elapsedSec);
       this.updateParticles(dt);
+      this.jumpingFishes = updateJumpingFishes(this.scene, this.jumpingFishes, dt);
       this.animateWater(elapsedSec);
+      updateMarqueeBulbs(this.marqueeBulbs, elapsedSec, this.stats.combo >= 5);
       this.emitState(false);
     }
 

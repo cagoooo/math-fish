@@ -20,7 +20,7 @@ import {
 } from '../engine/mathGenerator';
 import type { AiDifficulty, GameMode } from '../game/FishPondEngine';
 import type { DuelQuestionRule } from '../engine/dualRules';
-import { CharacterPreview3D } from '../game/CharacterPreview3D';
+import type { CharacterPreview3D } from '../game/CharacterPreview3D';
 import { CharacterAvatar } from './CharacterAvatar';
 import { soundEngine } from '../audio/soundEngine';
 
@@ -80,12 +80,20 @@ export const Lobby: React.FC<LobbyProps> = ({
   const p2Char = getCharacterById(p2CharId);
 
   useEffect(() => {
+    let active = true;
+    let engine: CharacterPreview3D | null = null;
     if (!previewContainerRef.current) return;
-    const engine = new CharacterPreview3D(previewContainerRef.current);
-    previewEngineRef.current = engine;
-    engine.loadCharacter(p1Char.glbPath);
+
+    void import('../game/CharacterPreview3D').then(({ CharacterPreview3D: PreviewCls }) => {
+      if (!active || !previewContainerRef.current) return;
+      engine = new PreviewCls(previewContainerRef.current);
+      previewEngineRef.current = engine;
+      engine.loadCharacter(p1Char.glbPath);
+    });
+
     return () => {
-      engine.dispose();
+      active = false;
+      engine?.dispose();
       previewEngineRef.current = null;
     };
   }, []);
@@ -335,7 +343,7 @@ export const Lobby: React.FC<LobbyProps> = ({
               {(
                 [
                   ['low', '🌱 低年級', '20內加減・2/5/10乘法'],
-                  ['mid', '🌿 中年級', '100內四則・9×9・□方程'],
+                  ['mid', '🌿 中年級', '100內加減乘除・9×9乘法表'],
                   ['high', '🌳 高年級', '200內進階・代數 x 方程'],
                 ] as const
               ).map(([key, title, desc]) => (

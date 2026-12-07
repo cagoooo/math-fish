@@ -91,6 +91,12 @@ describe('mathGenerator 數學題庫引擎', () => {
     }
   });
 
+  it('低年級與中年級預設不開啟簡易方程，高年級預設開啟', () => {
+    expect(DEFAULT_PRESETS.low.operations.equation).toBe(false);
+    expect(DEFAULT_PRESETS.mid.operations.equation).toBe(false);
+    expect(DEFAULT_PRESETS.high.operations.equation).toBe(true);
+  });
+
   it('所有運算勾選都被關閉時自動安全退回加法', () => {
     const emptyCfg: MathConfig = {
       gradePreset: 'custom',

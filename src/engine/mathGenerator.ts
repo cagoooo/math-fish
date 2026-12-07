@@ -49,7 +49,7 @@ export const DEFAULT_PRESETS: Record<Exclude<GradePreset, 'custom'>, MathConfig>
   },
   mid: {
     gradePreset: 'mid',
-    operations: { add: true, sub: true, mul: true, div: true, timesTable: true, equation: true },
+    operations: { add: true, sub: true, mul: true, div: true, timesTable: true, equation: false },
     maxNumber: 100,
     timesTables: [2, 3, 4, 5, 6, 7, 8, 9],
     equationStyle: 'box',

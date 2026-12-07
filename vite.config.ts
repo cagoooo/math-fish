@@ -7,11 +7,23 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    chunkSizeWarningLimit: 560,
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ['three'],
-          firebase: ['firebase/app', 'firebase/firestore'],
+        manualChunks(id) {
+          if (id.includes('node_modules/three/examples/')) {
+            return 'three-addons';
+          }
+          if (id.includes('node_modules/three/')) {
+            return 'three-core';
+          }
+          if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+            return 'firebase';
+          }
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+            return 'react-vendor';
+          }
+          return undefined;
         },
       },
     },

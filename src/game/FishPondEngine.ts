@@ -12,6 +12,15 @@ import {
   type PlayerBattleStats,
 } from '../engine/scoring';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  buildFishBowl,
+  buildMarqueeBulbs,
+  separateFishNeighbors,
+  updateJumpingFishes,
+  updateMarqueeBulbs,
+  type JumpingFishEffect,
+  type MarqueeBulb,
+} from './pondEffects';
 
 export type GameMode = 'ai' | 'duel';
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
@@ -96,6 +105,8 @@ export class FishPondEngine {
   private templates: Record<string, THREE.Group> = {};
   private fishes: PondFish[] = [];
   private particles: SplashParticle[] = [];
+  private jumpingFishes: JumpingFishEffect[] = [];
+  private marqueeBulbs: MarqueeBulb[] = [];
   private waterMesh!: THREE.Mesh;
 
   private net1!: NetController;
@@ -308,6 +319,13 @@ export class FishPondEngine {
       cap.position.set(x, 0.24, z);
       this.scene.add(cap);
     });
+
+    // Night-market marquee bulbs around pond rim (light up on 5+ combo!)
+    this.marqueeBulbs = buildMarqueeBulbs(this.scene, POND_HALF_W, POND_HALF_D, 0.34);
+
+    // Cute P1 & P2 ceramic fish bowls beside the pond
+    this.scene.add(buildFishBowl(-(POND_HALF_W + 1.15), POND_HALF_D - 0.55, 0x38bdf8));
+    this.scene.add(buildFishBowl(POND_HALF_W + 1.15, POND_HALF_D - 0.55, 0xf97316));
   }
 
   private createNetController(player: 1 | 2, charId: CharacterId, startPos: THREE.Vector3): NetController {
@@ -567,8 +585,9 @@ export class FishPondEngine {
       const body = this.createFishMesh(slot.kind);
       root.add(body);
 
+      const labelHeights = [0.84, 1.04, 1.20];
       const labelSprite = this.makeNumberSprite(String(slot.value), slot.kind === 'golden', false);
-      labelSprite.position.set(0, 0.92, 0);
+      labelSprite.position.set(0, labelHeights[idx % labelHeights.length], 0);
       root.add(labelSprite);
 
       root.position.set(x, -0.22, z);
@@ -768,6 +787,24 @@ export class FishPondEngine {
     if (nearest.isCorrect) {
       nearest.alive = false;
       this.scene.remove(nearest.mesh);
+      // Spawn joyful fish-into-bowl jump animation
+      const jumpBody = this.createFishMesh(nearest.kind);
+      jumpBody.position.copy(nearest.pos);
+      this.scene.add(jumpBody);
+      const bowlTarget = new THREE.Vector3(
+        player === 1 ? -(POND_HALF_W + 1.15) : POND_HALF_W + 1.15,
+        0.18,
+        POND_HALF_D - 0.55,
+      );
+      this.jumpingFishes.push({
+        mesh: jumpBody,
+        start: nearest.pos.clone(),
+        target: bowlTarget,
+        elapsed: 0,
+        duration: 0.55,
+        startScale: nearest.kind === 'golden' ? 0.92 : 0.84,
+      });
+
       const prevScore = player === 1 ? this.p1Stats.score : this.p2Stats.score;
       const updated = recordAttempt(player === 1 ? this.p1Stats : this.p2Stats, {
         category: this.currentQuestion.category,
@@ -1028,18 +1065,7 @@ export class FishPondEngine {
       f.pos.z += f.vel.z * dt * speedFactor;
 
       // Gentle separation force so fish number labels don't pile on top of each other on small screens
-      for (const other of this.fishes) {
-        if (!other.alive || other.id === f.id) continue;
-        const dx = f.pos.x - other.pos.x;
-        const dz = f.pos.z - other.pos.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq > 0.001 && distSq < 2.25) {
-          const dist = Math.sqrt(distSq);
-          const push = ((1.5 - dist) / 1.5) * 1.6 * dt;
-          f.pos.x += (dx / dist) * push;
-          f.pos.z += (dz / dist) * push;
-        }
-      }
+      separateFishNeighbors(f, this.fishes, dt, 1.9);
 
       // Soft bounce inside wooden pond borders
       const boundX = POND_HALF_W - 0.55;
@@ -1134,7 +1160,13 @@ export class FishPondEngine {
       this.updateAi(dt);
       this.updateFishes(dt, elapsedSec);
       this.updateParticles(dt);
+      this.jumpingFishes = updateJumpingFishes(this.scene, this.jumpingFishes, dt);
       this.animateWater(elapsedSec);
+      updateMarqueeBulbs(
+        this.marqueeBulbs,
+        elapsedSec,
+        this.p1Stats.combo >= 5 || this.p2Stats.combo >= 5,
+      );
 
       if (this.timeLeftSec <= 0) {
         this.finished = true;

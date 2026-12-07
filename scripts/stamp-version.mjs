@@ -22,7 +22,7 @@ const appVersion = String(PKG.version || '1.0.0');
 const gitHash = getGitShortHash();
 // Deterministic per commit (no timestamp) to prevent false-positive SW updates on CI reruns
 const buildVersion = `${appVersion}-${gitHash}`;
-const notes = '修復手機音效解鎖無聲問題，加入 3 首 Pixabay 隨機歡樂節慶 BGM 與 8 種真實撈魚答題特效音';
+const notes = '低中年級預設關閉簡易方程、BGM 瘦身 78% 減輕教室 Wi-Fi 負擔、程式碼拆包秒開並加入魚碗跳躍與 5 連擊夜市跑馬燈';
 
 const swPath = path.join(DIST_DIR, 'sw.js');
 const htmlPath = path.join(DIST_DIR, 'index.html');

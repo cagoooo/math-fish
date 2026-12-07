@@ -100,7 +100,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
             桃園市龍潭區石門國民小學
           </span>
         </p>
-        <p className="version-tag">v1.4.0</p>
+        <p className="version-tag">v1.4.1</p>
       </div>
     </footer>
   );

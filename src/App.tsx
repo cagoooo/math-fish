@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import type { CharacterId } from './data/characters';
 import {
   DEFAULT_PRESETS,
@@ -8,15 +8,28 @@ import {
 import type { AiDifficulty, BattleSnapshot, GameMode } from './game/FishPondEngine';
 import type { DuelQuestionRule } from './engine/dualRules';
 import { Lobby } from './components/Lobby';
-import { BattleStage } from './components/BattleStage';
-import { DualBattleStage } from './components/DualBattleStage';
-import { ResultModal } from './components/ResultModal';
-import { CharacterGalleryModal } from './components/CharacterGalleryModal';
-import { LeaderboardModal } from './components/LeaderboardModal';
-import { HowToPlayModal } from './components/HowToPlayModal';
 import { SiteFooter } from './components/SiteFooter';
 import { SwUpdateToast } from './components/SwUpdateToast';
 import { soundEngine } from './audio/soundEngine';
+
+const BattleStage = lazy(() =>
+  import('./components/BattleStage').then((m) => ({ default: m.BattleStage })),
+);
+const DualBattleStage = lazy(() =>
+  import('./components/DualBattleStage').then((m) => ({ default: m.DualBattleStage })),
+);
+const ResultModal = lazy(() =>
+  import('./components/ResultModal').then((m) => ({ default: m.ResultModal })),
+);
+const CharacterGalleryModal = lazy(() =>
+  import('./components/CharacterGalleryModal').then((m) => ({ default: m.CharacterGalleryModal })),
+);
+const LeaderboardModal = lazy(() =>
+  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })),
+);
+const HowToPlayModal = lazy(() =>
+  import('./components/HowToPlayModal').then((m) => ({ default: m.HowToPlayModal })),
+);
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<'lobby' | 'battle'>('lobby');
@@ -108,53 +121,71 @@ export const App: React.FC = () => {
           />
         </>
       ) : mode === 'duel' ? (
-        <DualBattleStage
-          key={battleSeed}
-          duelRule={duelRule}
-          mathConfig={mathConfig}
-          p1CharId={p1CharId}
-          p2CharId={p2CharId}
-          onFinish={handleFinish}
-          onExitToLobby={handleBackToLobby}
-          onRestart={startBattle}
-        />
+        <Suspense
+          fallback={
+            <div className="stage-loading-screen">
+              <div className="stage-loading-card">🏮 正在開啟石門夜市雙魚池 3D 競技場...</div>
+            </div>
+          }
+        >
+          <DualBattleStage
+            key={battleSeed}
+            duelRule={duelRule}
+            mathConfig={mathConfig}
+            p1CharId={p1CharId}
+            p2CharId={p2CharId}
+            onFinish={handleFinish}
+            onExitToLobby={handleBackToLobby}
+            onRestart={startBattle}
+          />
+        </Suspense>
       ) : (
-        <BattleStage
-          key={battleSeed}
-          mode={mode}
-          aiDifficulty={aiDifficulty}
-          mathConfig={mathConfig}
-          p1CharId={p1CharId}
-          p2CharId={p2CharId}
-          onFinish={handleFinish}
-          onExitToLobby={handleBackToLobby}
-          onRestart={startBattle}
-        />
+        <Suspense
+          fallback={
+            <div className="stage-loading-screen">
+              <div className="stage-loading-card">🏮 正在開啟石門夜市 3D 撈魚池...</div>
+            </div>
+          }
+        >
+          <BattleStage
+            key={battleSeed}
+            mode={mode}
+            aiDifficulty={aiDifficulty}
+            mathConfig={mathConfig}
+            p1CharId={p1CharId}
+            p2CharId={p2CharId}
+            onFinish={handleFinish}
+            onExitToLobby={handleBackToLobby}
+            onRestart={startBattle}
+          />
+        </Suspense>
       )}
 
-      {finalSnapshot && screen === 'battle' && (
-        <ResultModal
-          snapshot={finalSnapshot}
-          mode={mode}
-          gradePreset={mathConfig.gradePreset}
-          p1CharId={p1CharId}
-          p2CharId={p2CharId}
-          onPlayAgain={startBattle}
-          onTrainWeakness={handleTrainWeakness}
-          onBackToLobby={handleBackToLobby}
-          onOpenLeaderboard={() => setShowLeaderboard(true)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {finalSnapshot && screen === 'battle' && (
+          <ResultModal
+            snapshot={finalSnapshot}
+            mode={mode}
+            gradePreset={mathConfig.gradePreset}
+            p1CharId={p1CharId}
+            p2CharId={p2CharId}
+            onPlayAgain={startBattle}
+            onTrainWeakness={handleTrainWeakness}
+            onBackToLobby={handleBackToLobby}
+            onOpenLeaderboard={() => setShowLeaderboard(true)}
+          />
+        )}
 
-      {galleryCharId && (
-        <CharacterGalleryModal
-          initialCharacterId={galleryCharId}
-          onClose={() => setGalleryCharId(null)}
-        />
-      )}
+        {galleryCharId && (
+          <CharacterGalleryModal
+            initialCharacterId={galleryCharId}
+            onClose={() => setGalleryCharId(null)}
+          />
+        )}
 
-      {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
-      {showHowTo && <HowToPlayModal onClose={() => setShowHowTo(false)} />}
+        {showLeaderboard && <LeaderboardModal onClose={() => setShowLeaderboard(false)} />}
+        {showHowTo && <HowToPlayModal onClose={() => setShowHowTo(false)} />}
+      </Suspense>
 
       <SwUpdateToast suppressDuringBattle={screen === 'battle'} />
     </div>
