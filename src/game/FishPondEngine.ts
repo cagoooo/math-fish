@@ -26,6 +26,7 @@ import {
   type JumpingFishEffect,
   type MarqueeBulb,
 } from './pondEffects';
+import { fitPondCamera, getPondLayout, type PondLayout } from './pondLayout';
 
 export type GameMode = 'ai' | 'duel';
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
@@ -99,14 +100,14 @@ export interface FishPondEngineOptions {
   onGameOver: (finalSnapshot: BattleSnapshot) => void;
 }
 
-const POND_HALF_W = 5.4;
-const POND_HALF_D = 3.15;
-// 單人模式 AI 網子的固定休息位置；思考時不可以靠近任何特定的魚，否則學生會跟著猜答案
-const AI_HOME = new THREE.Vector3(2.7, 0.16, POND_HALF_D - 0.55);
 const AI_STRIKE_HOLD_SEC = 0.5;
 
 export class FishPondEngine {
   private opts: FishPondEngineOptions;
+  // 開局時依螢幕方向決定魚池形狀；中途轉向只調整鏡頭
+  private layout!: PondLayout;
+  // 單人模式 AI 網子的固定休息位置；思考時不可以靠近任何特定的魚，否則學生會跟著猜答案
+  private aiHome = new THREE.Vector3();
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
@@ -176,7 +177,10 @@ export class FishPondEngine {
     const w = Math.max(320, opts.container.clientWidth || window.innerWidth);
     const h = Math.max(240, opts.container.clientHeight || window.innerHeight);
 
-    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 100);
+    this.layout = getPondLayout(w / h < 0.85);
+    this.aiHome.set(this.layout.aiHomeX, 0.16, this.layout.halfD - 0.55);
+
+    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 150);
     this.updateCameraForViewport(w, h);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -190,15 +194,15 @@ export class FishPondEngine {
     opts.container.appendChild(this.renderer.domElement);
 
     this.buildEnvironment();
-    this.net1 = this.createNetController(1, opts.p1CharId, new THREE.Vector3(-2.4, 0.16, 0.6));
+    this.net1 = this.createNetController(1, opts.p1CharId, new THREE.Vector3(-this.layout.netStartX, 0.16, 0.6));
     this.net2 = this.createNetController(
       2,
       opts.p2CharId,
-      opts.mode === 'ai' ? AI_HOME.clone() : new THREE.Vector3(2.4, 0.16, 0.6),
+      opts.mode === 'ai' ? this.aiHome.clone() : new THREE.Vector3(this.layout.netStartX, 0.16, 0.6),
     );
     if (opts.mode === 'ai') {
       this.aiThinkSprite = this.makeBadgeSprite('🤔', '#7c3aed');
-      this.aiThinkSprite.position.set(0, 1.42, 0.72);
+      this.aiThinkSprite.position.set(0.82, 0.88, 0.72);
       this.net2.group.add(this.aiThinkSprite);
     }
 
@@ -225,20 +229,18 @@ export class FishPondEngine {
     this.camera.fov = portrait ? 46 : 44;
     this.camera.updateProjectionMatrix();
 
-    if (portrait) {
-      // Required camera distance so full pond width (~12.4 units) fits comfortably inside narrow mobile viewport
-      const targetVisibleWidth = POND_HALF_W * 2 + 1.85;
-      const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
-      const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-      const distNeeded = targetVisibleWidth / (2 * Math.tan(hFovRad / 2));
-      const clampedDist = THREE.MathUtils.clamp(distNeeded, 15.5, 25.5);
+    const fog = this.scene.fog as THREE.FogExp2;
+    if (portrait || this.layout.tall) {
+      const dist = fitPondCamera(this.camera, this.layout, w, h);
+      this.baseCamPos.copy(this.camera.position);
+      // 鏡頭拉遠時霧要跟著變淡，否則手機畫面會整個灰暗
+      fog.density = 0.032 * Math.min(1, 14 / dist);
+      return;
+    }
 
-      // Steep top-down angle maximizes playable pond visibility between top HUD & bottom bar
-      this.baseCamPos.set(0, clampedDist * 0.92, clampedDist * 0.40);
-      this.camera.position.copy(this.baseCamPos);
-      // Shift lookAt slightly toward -Z so pond sits cleanly centered below the top HUD
-      this.camera.lookAt(0, 0, -0.55);
-    } else if (aspect < 1.25) {
+    this.camera.clearViewOffset();
+    fog.density = 0.032;
+    if (aspect < 1.25) {
       // Square / tablet viewport
       this.baseCamPos.set(0, 12.2, 9.6);
       this.camera.position.copy(this.baseCamPos);
@@ -252,6 +254,8 @@ export class FishPondEngine {
   }
 
   private buildEnvironment(): void {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     // Festive night market lighting
     const hemi = new THREE.HemisphereLight(0xfef3c7, 0x0c4a6e, 1.05);
     this.scene.add(hemi);
@@ -355,8 +359,8 @@ export class FishPondEngine {
     this.marqueeBulbs = buildMarqueeBulbs(this.scene, POND_HALF_W, POND_HALF_D, 0.34);
 
     // Cute P1 & P2 ceramic fish bowls right in front of the pond (always visible on desktop & mobile)
-    this.scene.add(buildFishBowl(-2.45, POND_HALF_D + 0.82, 0x38bdf8));
-    this.scene.add(buildFishBowl(2.45, POND_HALF_D + 0.82, 0xf97316));
+    this.scene.add(buildFishBowl(-this.layout.bowlX, POND_HALF_D + 0.82, 0x38bdf8));
+    this.scene.add(buildFishBowl(this.layout.bowlX, POND_HALF_D + 0.82, 0xf97316));
   }
 
   private createNetController(player: 1 | 2, charId: CharacterId, startPos: THREE.Vector3): NetController {
@@ -429,6 +433,12 @@ export class FishPondEngine {
     };
   }
 
+  /** 兩位角色的加油位置：橫式在魚池左右，直式移到池後方的左右角 */
+  private cheerSpot(side: -1 | 1): [number, number, number] {
+    const { tall, halfW, halfD } = this.layout;
+    return tall ? [side * (halfW - 0.5), -0.1, -(halfD + 1.1)] : [side * (halfW + 1.05), -0.6, -1.6];
+  }
+
   private async loadGlbSafe(url: string): Promise<THREE.Group | null> {
     try {
       const gltf = await this.loader.loadAsync(url);
@@ -464,7 +474,7 @@ export class FishPondEngine {
     if (this.templates.stall) {
       const stall = this.templates.stall.clone(true);
       stall.scale.setScalar(1.38);
-      stall.position.set(0, -0.5, -4.55);
+      stall.position.set(0, -0.5, -(this.layout.halfD + 1.4));
       this.scene.add(stall);
     }
 
@@ -472,14 +482,14 @@ export class FishPondEngine {
     if (this.templates.char1) {
       const c1 = this.templates.char1.clone(true);
       c1.scale.setScalar(1.25);
-      c1.position.set(-6.45, -0.6, -1.6);
+      c1.position.set(...this.cheerSpot(-1));
       c1.rotation.y = Math.PI * 0.25;
       this.scene.add(c1);
     }
     if (this.templates.char2) {
       const c2 = this.templates.char2.clone(true);
       c2.scale.setScalar(1.25);
-      c2.position.set(6.45, -0.6, -1.6);
+      c2.position.set(...this.cheerSpot(1));
       c2.rotation.y = -Math.PI * 0.25;
       this.scene.add(c2);
     }
@@ -521,10 +531,10 @@ export class FishPondEngine {
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, fog: false });
     const sprite = new THREE.Sprite(mat);
     const portrait = this.isPortraitViewport();
-    sprite.scale.set(portrait ? 1.28 : 1.55, portrait ? 0.72 : 0.88, 1);
+    sprite.scale.set(portrait ? 1.5 : 1.55, portrait ? 0.85 : 0.88, 1);
     sprite.renderOrder = 20;
     return sprite;
   }
@@ -588,6 +598,8 @@ export class FishPondEngine {
   }
 
   private respawnAnswerWave(): void {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     this.clearAnswerFish();
     const q = this.currentQuestion;
     this.questionSpawnTime = performance.now();
@@ -640,6 +652,8 @@ export class FishPondEngine {
   }
 
   private spawnItemFish(): void {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     // Only 1 item fish at a time
     if (this.fishes.some((f) => f.kind === 'item' && f.alive)) return;
     const powerUp: PowerUpType = Math.random() < 0.5 ? 'repair' : 'freeze';
@@ -727,9 +741,9 @@ export class FishPondEngine {
     if (this.aiHoldSec > 0) {
       this.aiHoldSec = Math.max(0, this.aiHoldSec - dt);
     } else {
-      const back = new THREE.Vector3().subVectors(AI_HOME, this.net2.pos);
+      const back = new THREE.Vector3().subVectors(this.aiHome, this.net2.pos);
       const step = 7.5 * dt;
-      if (back.length() <= step) this.net2.pos.copy(AI_HOME);
+      if (back.length() <= step) this.net2.pos.copy(this.aiHome);
       else this.net2.pos.addScaledVector(back.normalize(), step);
     }
 
@@ -759,6 +773,7 @@ export class FishPondEngine {
   }
 
   public triggerScoop(player: 1 | 2, forcedFishId?: number | null): void {
+    const POND_HALF_D = this.layout.halfD;
     if (this.countdownActive || this.paused || this.finished) return;
     const net = player === 1 ? this.net1 : this.net2;
     if (net.cooldownSec > 0 || net.dipTimer > 0.08) return;
@@ -823,7 +838,7 @@ export class FishPondEngine {
       jumpBody.position.copy(nearest.pos);
       this.scene.add(jumpBody);
       const bowlTarget = new THREE.Vector3(
-        player === 1 ? -2.45 : 2.45,
+        player === 1 ? -this.layout.bowlX : this.layout.bowlX,
         0.18,
         POND_HALF_D + 0.82,
       );
@@ -943,6 +958,8 @@ export class FishPondEngine {
   }
 
   private projectPointerToPond(clientX: number, clientY: number): THREE.Vector3 | null {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     const ndc = new THREE.Vector2(
@@ -982,6 +999,8 @@ export class FishPondEngine {
   };
 
   private onPointerDown = (e: PointerEvent) => {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     if (this.countdownActive || this.paused || this.finished) return;
     const tappedFish = this.findTappedFish(e.clientX, e.clientY);
     const hit = tappedFish
@@ -1035,7 +1054,7 @@ export class FishPondEngine {
     // Keep fish number sprites neatly scaled after orientation change
     const portrait = this.isPortraitViewport();
     for (const f of this.fishes) {
-      f.labelSprite.scale.set(portrait ? 1.28 : 1.55, portrait ? 0.72 : 0.88, 1);
+      f.labelSprite.scale.set(portrait ? 1.5 : 1.55, portrait ? 0.85 : 0.88, 1);
     }
   };
 
@@ -1050,6 +1069,8 @@ export class FishPondEngine {
   }
 
   private updateNetMovement(dt: number): void {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     const speed = 6.8;
 
     // P1 keyboard (WASD + also arrows in single-player AI mode)
@@ -1113,6 +1134,8 @@ export class FishPondEngine {
   }
 
   private updateFishes(dt: number, elapsedSec: number): void {
+    const POND_HALF_W = this.layout.halfW;
+    const POND_HALF_D = this.layout.halfD;
     const speedFactor = this.freezeRemainingSec > 0 ? 0.32 : 1.0;
 
     for (const f of this.fishes) {

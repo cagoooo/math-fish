@@ -22,7 +22,7 @@ const appVersion = String(PKG.version || '1.0.0');
 const gitHash = getGitShortHash();
 // Deterministic per commit (no timestamp) to prevent false-positive SW updates on CI reruns
 const buildVersion = `${appVersion}-${gitHash}`;
-const notes = '修正不用算就能猜到答案：AI 對手改為角落心算、想好才出手；黃金魚、重複數字與出生位置不再透露答案';
+const notes = '直式手機魚池改為直長形，整池完整入鏡、數字牌更清楚；AI 對手角落心算、不再透露答案';
 
 const swPath = path.join(DIST_DIR, 'sw.js');
 const htmlPath = path.join(DIST_DIR, 'index.html');
