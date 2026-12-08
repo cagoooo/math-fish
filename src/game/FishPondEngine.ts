@@ -12,6 +12,7 @@ import {
   type PlayerBattleStats,
 } from '../engine/scoring';
 import { soundEngine } from '../audio/soundEngine';
+import { buildFishWave } from '../engine/fishWave';
 import {
   buildFishBowl,
   buildMarqueeBulbs,
@@ -100,6 +101,9 @@ export interface FishPondEngineOptions {
 
 const POND_HALF_W = 5.4;
 const POND_HALF_D = 3.15;
+// 單人模式 AI 網子的固定休息位置；思考時不可以靠近任何特定的魚，否則學生會跟著猜答案
+const AI_HOME = new THREE.Vector3(2.7, 0.16, POND_HALF_D - 0.55);
+const AI_STRIKE_HOLD_SEC = 0.5;
 
 export class FishPondEngine {
   private opts: FishPondEngineOptions;
@@ -143,8 +147,9 @@ export class FishPondEngine {
   private nextItemSpawnIn = 12;
 
   private aiThinkTimer = 1.6;
-  private aiTargetPos = new THREE.Vector3(1.5, 0, 0);
   private aiWantsCorrect = true;
+  private aiHoldSec = 0;
+  private aiThinkSprite: THREE.Sprite | null = null;
 
   private feedbacks: FloatingFeedback[] = [];
   private feedbackSeq = 1;
@@ -186,7 +191,16 @@ export class FishPondEngine {
 
     this.buildEnvironment();
     this.net1 = this.createNetController(1, opts.p1CharId, new THREE.Vector3(-2.4, 0.16, 0.6));
-    this.net2 = this.createNetController(2, opts.p2CharId, new THREE.Vector3(2.4, 0.16, 0.6));
+    this.net2 = this.createNetController(
+      2,
+      opts.p2CharId,
+      opts.mode === 'ai' ? AI_HOME.clone() : new THREE.Vector3(2.4, 0.16, 0.6),
+    );
+    if (opts.mode === 'ai') {
+      this.aiThinkSprite = this.makeBadgeSprite('🤔', '#7c3aed');
+      this.aiThinkSprite.position.set(0, 1.42, 0.72);
+      this.net2.group.add(this.aiThinkSprite);
+    }
 
     this.bindEvents();
     void this.loadAssetsAndSpawn();
@@ -578,19 +592,8 @@ export class FishPondEngine {
     const q = this.currentQuestion;
     this.questionSpawnTime = performance.now();
 
-    // 7 answer fish: 2 correct answers (1 golden chance) + 5 distractors for exciting competitive scooping
-    const slots: Array<{ value: number; isCorrect: boolean; kind: PondFish['kind'] }> = [
-      { value: q.answer, isCorrect: true, kind: Math.random() < 0.35 ? 'golden' : 'ryukin' },
-      { value: q.answer, isCorrect: true, kind: Math.random() < 0.25 ? 'golden' : 'ranchu' },
-    ];
-    for (let i = 0; i < 5; i++) {
-      const d = q.distractors[i % q.distractors.length];
-      slots.push({
-        value: d,
-        isCorrect: false,
-        kind: i % 2 === 0 ? 'ryukin' : 'ranchu',
-      });
-    }
+    // 7 條答案魚，組成方式不透露答案（見 engine/fishWave.ts）
+    const slots = buildFishWave(q.answer, q.distractors, 7);
 
     // Spread spawn positions evenly around pond
     slots.forEach((slot, idx) => {
@@ -718,41 +721,37 @@ export class FishPondEngine {
   }
 
   private updateAi(dt: number): void {
-    if (this.opts.mode !== 'ai' || this.net2.cooldownSec > 0) return;
+    if (this.opts.mode !== 'ai') return;
+
+    // 出手後在原地停一下，再沿固定路線回到角落
+    if (this.aiHoldSec > 0) {
+      this.aiHoldSec = Math.max(0, this.aiHoldSec - dt);
+    } else {
+      const back = new THREE.Vector3().subVectors(AI_HOME, this.net2.pos);
+      const step = 7.5 * dt;
+      if (back.length() <= step) this.net2.pos.copy(AI_HOME);
+      else this.net2.pos.addScaledVector(back.normalize(), step);
+    }
+
+    const resting = this.net2.cooldownSec <= 0 && this.aiHoldSec <= 0;
+    if (this.aiThinkSprite) this.aiThinkSprite.visible = resting;
+    if (this.net2.cooldownSec > 0) return;
 
     this.aiThinkTimer -= dt;
-    const candidates = this.fishes.filter((f) => f.alive && f.kind !== 'item');
-    const targetFish = this.aiWantsCorrect
-      ? candidates.find((f) => f.isCorrect)
-      : candidates.find((f) => !f.isCorrect);
+    if (this.aiThinkTimer > 0) return;
 
-    if (targetFish) {
-      this.aiTargetPos.set(targetFish.pos.x, 0.16, targetFish.pos.z);
+    // 想好了才挑魚，同一瞬間完成撈取，學生沒有時間照抄
+    const candidates = this.fishes.filter(
+      (f) => f.alive && f.kind !== 'item' && f.isCorrect === this.aiWantsCorrect,
+    );
+    const target = candidates[Math.floor(Math.random() * candidates.length)];
+    if (target) {
+      this.net2.pos.set(target.pos.x, 0.16, target.pos.z);
+      this.aiHoldSec = AI_STRIKE_HOLD_SEC;
+      if (this.aiThinkSprite) this.aiThinkSprite.visible = false;
+      this.triggerScoop(2, target.id);
     }
-
-    const aiSpeed =
-      this.opts.aiDifficulty === 'easy' ? 3.2 : this.opts.aiDifficulty === 'hard' ? 6.0 : 4.5;
-    const toTarget = new THREE.Vector3().subVectors(this.aiTargetPos, this.net2.pos);
-    toTarget.y = 0;
-    const dist = toTarget.length();
-    if (dist > 0.15) {
-      toTarget.normalize();
-      this.net2.pos.x = THREE.MathUtils.clamp(
-        this.net2.pos.x + toTarget.x * aiSpeed * dt,
-        -POND_HALF_W + 0.5,
-        POND_HALF_W - 0.5,
-      );
-      this.net2.pos.z = THREE.MathUtils.clamp(
-        this.net2.pos.z + toTarget.z * aiSpeed * dt,
-        -POND_HALF_D + 0.4,
-        POND_HALF_D - 0.4,
-      );
-    }
-
-    if (this.aiThinkTimer <= 0 && targetFish && dist < this.net2.scoopRadius * 1.05) {
-      this.triggerScoop(2);
-      this.planNextAiMove();
-    }
+    this.planNextAiMove();
   }
 
   public setVirtualInput(player: 1 | 2, dx: number, dy: number): void {
@@ -1122,7 +1121,7 @@ export class FishPondEngine {
       // Gentle magnetic attraction for item fish near player nets (arcade quiz skill SOP)
       if (f.kind === 'item') {
         const d1 = f.pos.distanceTo(this.net1.pos);
-        const d2 = f.pos.distanceTo(this.net2.pos);
+        const d2 = this.opts.mode === 'ai' ? Infinity : f.pos.distanceTo(this.net2.pos);
         const closestNet = d1 < d2 ? this.net1 : this.net2;
         if (Math.min(d1, d2) < 2.2) {
           f.pos.x = THREE.MathUtils.lerp(f.pos.x, closestNet.pos.x, 0.055);

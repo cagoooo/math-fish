@@ -12,6 +12,7 @@ import {
   type PlayerBattleStats,
 } from '../engine/scoring';
 import { soundEngine } from '../audio/soundEngine';
+import { buildFishWave } from '../engine/fishWave';
 import { loadCachedGlbClone } from './glbLoaderCache';
 import {
   buildFishBowl,
@@ -436,18 +437,8 @@ export class DualSinglePondEngine {
     this.questionSpawnTime = performance.now();
     const q = this.currentQuestion;
 
-    // 6 fish per dedicated pond: 1~2 correct (high golden chance) + 4~5 distractors
-    const slots: Array<{ value: number; isCorrect: boolean; kind: SoloFish['kind'] }> = [
-      { value: q.answer, isCorrect: true, kind: Math.random() < 0.32 ? 'golden' : 'ryukin' },
-      { value: q.answer, isCorrect: true, kind: Math.random() < 0.22 ? 'golden' : 'ranchu' },
-    ];
-    for (let i = 0; i < 4; i++) {
-      slots.push({
-        value: q.distractors[i % q.distractors.length],
-        isCorrect: false,
-        kind: i % 2 === 0 ? 'ryukin' : 'ranchu',
-      });
-    }
+    // 6 條答案魚，組成方式不透露答案（見 engine/fishWave.ts）
+    const slots = buildFishWave(q.answer, q.distractors, 6);
 
     slots.forEach((slot, idx) => {
       const angle = (idx / slots.length) * Math.PI * 2 + Math.random() * 0.4;

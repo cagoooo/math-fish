@@ -26,7 +26,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
             <h3>🎯 1. 看算式、撈對魚</h3>
             <p>
               看上方紅燈籠招牌的數學算式，移動 3D 紙網撈起頭上標著<strong>正確答案</strong>的金魚！
-              連續答對會啟動連擊倍率（最高 ×2.5），撈中閃耀金光的<strong>石門黃金活魚</strong>再享雙倍分！
+              連續答對會啟動連擊倍率（最高 ×2.5），閃耀金光的<strong>石門黃金活魚</strong>不一定是答案，算對再撈才享雙倍分！
             </p>
           </div>
           <div className="howto-item">
@@ -39,7 +39,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ onClose }) => {
           <div className="howto-item">
             <h3>🎮 3. 教室大觸屏雙池與平板操控</h3>
             <ul>
-              <li><strong>單人挑戰 AI</strong>：滑鼠點魚、觸控點魚，或鍵盤 <code>WASD</code>／方向鍵＋空白鍵。</li>
+              <li><strong>單人挑戰 AI</strong>：滑鼠點魚、觸控點魚，或鍵盤 <code>WASD</code>／方向鍵＋空白鍵。AI 對手會在角落🤔心算，想好才出手。</li>
               <li><strong>雙人雙池對戰</strong>：大觸屏自動分成<strong>左池 P1／右池 P2 兩座獨立魚池</strong>，支援多點觸控同時點魚零撞手（鍵盤：P1 <code>WASD+空白鍵</code>、P2 <code>方向鍵+Enter</code>）。每達 4 連擊還會送對手 4 秒「🌊 夜市浪花加速」！</li>
               <li><strong>平板平放面對面</strong>：直拿平板／手機自動變上下雙池，點中央「🔄 面對面」即可翻轉上方 P2 畫面 180°。</li>
             </ul>

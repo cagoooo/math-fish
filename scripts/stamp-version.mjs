@@ -22,7 +22,7 @@ const appVersion = String(PKG.version || '1.0.0');
 const gitHash = getGitShortHash();
 // Deterministic per commit (no timestamp) to prevent false-positive SW updates on CI reruns
 const buildVersion = `${appVersion}-${gitHash}`;
-const notes = '3D 指哪撈哪精準點擊、開局 3-2-1 倒數、最後 10 秒 Fever Time 衝刺 1.5x、記住偏好與個人最高分、雙人錯題診斷切換、老師一鍵派題 QR Code';
+const notes = '修正不用算就能猜到答案：AI 對手改為角落心算、想好才出手；黃金魚、重複數字與出生位置不再透露答案';
 
 const swPath = path.join(DIST_DIR, 'sw.js');
 const htmlPath = path.join(DIST_DIR, 'index.html');
