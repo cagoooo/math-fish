@@ -22,7 +22,7 @@ const appVersion = String(PKG.version || '1.0.0');
 const gitHash = getGitShortHash();
 // Deterministic per commit (no timestamp) to prevent false-positive SW updates on CI reruns
 const buildVersion = `${appVersion}-${gitHash}`;
-const notes = '直式手機魚池改為直長形，整池完整入鏡、數字牌更清楚；AI 對手角落心算、不再透露答案';
+const notes = '角色會做表情動作並跳出對話框；道具增為 9 種且更隨機';
 
 const swPath = path.join(DIST_DIR, 'sw.js');
 const htmlPath = path.join(DIST_DIR, 'index.html');
