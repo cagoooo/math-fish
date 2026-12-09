@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { CHARACTERS, type CharacterId } from '../data/characters';
+import { POWER_UP_DEFS, POWER_UP_ORDER } from '../engine/powerUps';
 
 interface CharacterGalleryModalProps {
   initialCharacterId: CharacterId;
@@ -99,16 +100,31 @@ export const CharacterGalleryModal: React.FC<CharacterGalleryModalProps> = ({
                 </div>
                 <div className="item-desc">
                   <strong>🩹 奇蹟修補紙網（右上）</strong>
-                  <p>池中出現冰藍道具魚時，靠近撈起即可瞬間補滿紙網耐力。</p>
+                  <p>池中出現發光的道具魚時，靠近撈起即可瞬間補滿紙網耐力。</p>
                 </div>
                 <div className="item-desc">
                   <strong>❄️ 冰晶凍時碼表（左下）</strong>
-                  <p>撈起冰凍道具魚，全池活魚立刻減速 5 秒，輕鬆瞄準高難度算式！</p>
+                  <p>撈起冰凍道具魚，魚池活魚立刻減速 5 秒，輕鬆瞄準高難度算式！</p>
                 </div>
                 <div className="item-desc">
                   <strong>🔥 狂熱連擊獎章（右下）</strong>
                   <p>連續答對不失誤即可啟動連擊加成，最高衝上 2.5 倍得分！</p>
                 </div>
+              </div>
+              <h3 className="item-grid-title">🎁 夜市道具魚全家福（共 {POWER_UP_ORDER.length} 種，出現時間與種類都是隨機的）</h3>
+              <div className="item-grid">
+                {POWER_UP_ORDER.map((type) => {
+                  const def = POWER_UP_DEFS[type];
+                  return (
+                    <div key={type} className="item-chip" style={{ '--item-color': def.color } as React.CSSProperties}>
+                      <span className="item-chip__emoji">{def.emoji}</span>
+                      <div>
+                        <strong>{def.name}</strong>
+                        <span>{def.desc}</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

@@ -21,7 +21,8 @@ import {
   recordScorePersonalBest,
   saveLastMaskedAlias,
 } from '../utils/storagePrefs';
-import { CharacterAvatar } from './CharacterAvatar';
+import { ReactiveAvatar } from './ReactiveAvatar';
+import { pickReaction, type CharMood } from '../data/characterReactions';
 
 interface ResultModalProps {
   snapshot: BattleSnapshot;
@@ -71,6 +72,15 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           ? '🔥 差一點點！AI 險勝，再戰一場扳回一城！'
           : `🏆 P2 ${p2Char.name} 奪下石門撈魚王！`
         : '🤝 勢均力敵！石門夜市平手收場！';
+
+  // 結算時贏的角色跳舞慶祝、輸的低頭、平手互相握手
+  const [endMoods] = useState<{ p1: CharMood; p2: CharMood }>(() => {
+    const kindFor = (mine: number, other: number) => (mine > other ? 'win' : mine < other ? 'lose' : 'draw');
+    return {
+      p1: pickReaction(p1CharId, kindFor(snapshot.p1.score, snapshot.p2.score)),
+      p2: pickReaction(p2CharId, kindFor(snapshot.p2.score, snapshot.p1.score)),
+    };
+  });
 
   const bestScore = Math.max(snapshot.p1.score, mode === 'duel' ? snapshot.p2.score : snapshot.p1.score);
   const bestIsP2 = mode === 'duel' && snapshot.p2.score > snapshot.p1.score;
@@ -136,10 +146,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         {/* Scoreboard Comparison */}
         <div className="versus-row">
           <div className={`versus-card ${snapshot.p1.score >= snapshot.p2.score ? 'is-winner' : ''}`}>
-            <CharacterAvatar sheetImage={p1Char.sheetImage} name={p1Char.name} className="versus-avatar" />
+            <ReactiveAvatar sheetImage={p1Char.sheetImage} name={p1Char.name} className="versus-avatar" mood={endMoods.p1} />
             <div>
               <span className="player-tag player-tag--p1">P1・{p1Char.name}</span>
               <div className="versus-score">{snapshot.p1.score} 分</div>
+              <div className="versus-quote">{endMoods.p1.emoji} 「{endMoods.p1.line}」</div>
               <small>
                 答對 {diag.correctCount}/{diag.totalAttempts} 題（{diag.accuracyPercent}%）・最高 {diag.maxCombo} 連擊
               </small>
@@ -149,12 +160,13 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           <div className="vs-badge">VS</div>
 
           <div className={`versus-card ${snapshot.p2.score > snapshot.p1.score ? 'is-winner' : ''}`}>
-            <CharacterAvatar sheetImage={p2Char.sheetImage} name={p2Char.name} className="versus-avatar" />
+            <ReactiveAvatar sheetImage={p2Char.sheetImage} name={p2Char.name} className="versus-avatar" mood={endMoods.p2} />
             <div>
               <span className="player-tag player-tag--p2">
                 {mode === 'ai' ? 'AI' : 'P2'}・{p2Char.name}
               </span>
               <div className="versus-score">{snapshot.p2.score} 分</div>
+              <div className="versus-quote">{endMoods.p2.emoji} 「{endMoods.p2.line}」</div>
               <small>
                 答對 {p2Diag.correctCount}/{p2Diag.totalAttempts} 題（{p2Diag.accuracyPercent}%）・最高{' '}
                 {p2Diag.maxCombo} 連擊

@@ -15,11 +15,38 @@ import { soundEngine } from '../audio/soundEngine';
 import { buildFishWave } from '../engine/fishWave';
 import { loadCachedGlbClone } from './glbLoaderCache';
 import {
+  chooseCorrectKind,
+  pickReaction,
+  reactionHoldSec,
+  type CharMood,
+  type ReactionKind,
+} from '../data/characterReactions';
+import {
+  NO_BUFFS,
+  POWER_UP_DEFS,
+  POWER_UP_RULES,
+  absorbWrongWithShield,
+  addBonusScore,
+  itemLifetimeSec,
+  nextItemDelaySec,
+  pickItemMotion,
+  pickPowerUp,
+  pickSweepTargets,
+  resolveLucky,
+  type ItemMotion,
+  type PlayerBuffs,
+  type PowerUpType,
+} from '../engine/powerUps';
+import { CharacterActor } from './characterActor';
+import {
   buildFishBowl,
   buildMarqueeBulbs,
   findHitFishId,
+  itemExpiryPulse,
+  makePowerUpSprite,
   separateFishNeighbors,
   spawnFloatingText3D,
+  steerItemFish,
   updateFloatingTexts3D,
   updateJumpingFishes,
   updateMarqueeBulbs,
@@ -27,7 +54,6 @@ import {
   type JumpingFishEffect,
   type MarqueeBulb,
 } from './pondEffects';
-import type { PowerUpType } from './FishPondEngine';
 
 export interface PondFeedback {
   id: number;
@@ -43,6 +69,8 @@ export interface DualPondState {
   freezeRemainingSec: number;
   waveRushRemainingSec: number;
   feedbacks: PondFeedback[];
+  mood: CharMood | null;
+  buffs: PlayerBuffs;
 }
 
 interface SoloFish {
@@ -57,6 +85,11 @@ interface SoloFish {
   vel: THREE.Vector3;
   wobblePhase: number;
   alive: boolean;
+  baseSpeed: number;
+  itemMotion?: ItemMotion;
+  itemAge: number;
+  itemPhase: number;
+  itemLife: number;
 }
 
 interface SplashDrop {
@@ -73,6 +106,14 @@ export interface DualSinglePondOptions {
   initialQuestion: MathQuestion;
   onStateChange: (state: DualPondState) => void;
   onCorrectCatch: (player: 1 | 2, triggerWaveRush: boolean) => void;
+  /** 撈錯時通知對手池（讓對手角色有機會嘲笑一下） */
+  onWrongCatch?: (player: 1 | 2) => void;
+  /** 撈到加時沙漏：全場共用的倒數時間增加幾秒 */
+  onTimeBonus?: (sec: number) => void;
+  /** 撈到浪花道具：讓對手的魚池魚群暴衝幾秒 */
+  onRushAttack?: (player: 1 | 2, sec: number) => void;
+  /** 目前雙方紙網是否都滿格（影響修網道具出現機率） */
+  getRivalNetFull?: () => boolean;
 }
 
 const POND_HALF_W = 4.2;
@@ -116,7 +157,14 @@ export class DualSinglePondEngine {
   private questionSpawnTime = performance.now();
   private freezeRemainingSec = 0;
   private waveRushRemainingSec = 0;
-  private nextItemSpawnIn = 13;
+  private nextItemSpawnIn = 10;
+  private elapsedPlaySec = 0;
+  private recentItems: PowerUpType[] = [];
+  private actor: CharacterActor | null = null;
+  private mood: CharMood | null = null;
+  private doubleSec = 0;
+  private shield = false;
+  private feverAnnouncedLocal = false;
 
   private feedbacks: PondFeedback[] = [];
   private feedbackSeq = 1;
@@ -356,12 +404,18 @@ export class DualSinglePondEngine {
     }
 
     if (this.templates.char) {
-      const mascot = this.templates.char.clone(true);
-      mascot.scale.setScalar(1.02);
       const sideX = this.opts.player === 1 ? -POND_HALF_W + 0.45 : POND_HALF_W - 0.45;
-      mascot.position.set(sideX, -0.35, -(POND_HALF_D + 1.05));
-      mascot.rotation.y = this.opts.player === 1 ? 0.25 : -0.25;
-      this.scene.add(mascot);
+      this.actor = new CharacterActor({
+        scene: this.scene,
+        model: this.templates.char.clone(true),
+        scale: 1.02,
+        position: [sideX, -0.35, -(POND_HALF_D + 1.05)],
+        rotY: this.opts.player === 1 ? 0.25 : -0.25,
+        accentColor: charDef.themeColor,
+        // 吉祥物被上方題目招牌擋住，對話框移到魚池上緣
+        bubbleWidth: 3.0,
+        bubbleOffset: [this.opts.player === 1 ? 0.8 : -0.8, -2.0, 2.6],
+      });
     }
 
     this.respawnAnswerWave();
@@ -476,14 +530,21 @@ export class DualSinglePondEngine {
         vel: new THREE.Vector3(Math.cos(dir) * speed, 0, Math.sin(dir) * speed),
         wobblePhase: Math.random() * Math.PI * 2,
         alive: true,
+        baseSpeed: speed,
+        itemAge: 0,
+        itemPhase: 0,
+        itemLife: 0,
       });
     });
   }
 
   private spawnItemFish(): void {
     if (this.fishes.some((f) => f.kind === 'item' && f.alive)) return;
-    const powerUp: PowerUpType = Math.random() < 0.5 ? 'repair' : 'freeze';
-    const label = powerUp === 'repair' ? '🩹修網' : '❄️冰凍';
+    const netsFull = this.stats.netHp >= this.stats.maxNetHp && (this.opts.getRivalNetFull?.() ?? true);
+    const powerUp = pickPowerUp({ allNetsFull: netsFull, recent: this.recentItems });
+    this.recentItems = [...this.recentItems.slice(-1), powerUp];
+    const def = POWER_UP_DEFS[powerUp];
+    const motion = pickItemMotion();
 
     const fishId = this.fishSeq++;
     const root = new THREE.Group();
@@ -491,17 +552,21 @@ export class DualSinglePondEngine {
     const body = this.createFishMesh('item');
     body.userData.fishId = fishId;
     root.add(body);
-    const sprite = this.makeNumberSprite(label, false, true);
+    const sprite = makePowerUpSprite(def, false);
+    sprite.scale.set(1.48, 0.84, 1);
     sprite.userData.fishId = fishId;
     sprite.position.set(0, 0.96, 0);
     root.add(sprite);
 
+    const fromSide = motion !== 'orbit' && Math.random() < 0.75;
     const startLeft = Math.random() < 0.5;
-    const x = startLeft ? -POND_HALF_W + 0.5 : POND_HALF_W - 0.5;
+    const x = fromSide ? (startLeft ? -POND_HALF_W + 0.5 : POND_HALF_W - 0.5) : (Math.random() - 0.5) * POND_HALF_W * 1.2;
     const z = (Math.random() - 0.5) * (POND_HALF_D * 1.3);
     root.position.set(x, -0.18, z);
     this.scene.add(root);
 
+    const speed = motion === 'dash' ? 1.4 : 1.65;
+    const dir = fromSide ? (startLeft ? 0 : Math.PI) + (Math.random() - 0.5) * 0.5 : Math.random() * Math.PI * 2;
     this.fishes.push({
       id: fishId,
       mesh: root,
@@ -511,18 +576,118 @@ export class DualSinglePondEngine {
       isCorrect: false,
       powerUp,
       pos: new THREE.Vector3(x, -0.18, z),
-      vel: new THREE.Vector3(startLeft ? 1.65 : -1.65, 0, (Math.random() - 0.5) * 0.5),
+      vel: new THREE.Vector3(Math.cos(dir) * speed, 0, Math.sin(dir) * speed),
       wobblePhase: 0,
       alive: true,
+      baseSpeed: speed,
+      itemMotion: motion,
+      itemAge: 0,
+      itemPhase: Math.random() * Math.PI * 2,
+      itemLife: itemLifetimeSec(),
     });
   }
 
-  public triggerWaveRush(durationSec = WAVE_RUSH_DURATION_SEC): void {
+  /** 撈起道具魚：依種類生效，角色開心地說一句話 */
+  private collectPowerUp(declared: PowerUpType, at: THREE.Vector3): void {
+    let type: Exclude<PowerUpType, 'lucky'>;
+    let fromLucky = false;
+    if (declared === 'lucky') {
+      type = resolveLucky({
+        allNetsFull: this.stats.netHp >= this.stats.maxNetHp && (this.opts.getRivalNetFull?.() ?? true),
+      });
+      fromLucky = true;
+    } else {
+      type = declared;
+    }
+    const def = POWER_UP_DEFS[type];
+    const colorHex = parseInt(def.color.slice(1), 16);
+
+    soundEngine.playPowerUp();
+    this.spawnSplash(at, colorHex, 20);
+    this.stats = { ...this.stats, itemsCaught: this.stats.itemsCaught + 1 };
+
+    let message = `${def.emoji} ${def.name}！`;
+    switch (type) {
+      case 'repair':
+        this.stats = { ...this.stats, netHp: this.stats.maxNetHp };
+        message = '🩹 紙網全修復！';
+        break;
+      case 'freeze':
+        this.freezeRemainingSec = POWER_UP_RULES.freezeSec;
+        message = `❄️ 本池冰凍減速 ${POWER_UP_RULES.freezeSec} 秒！`;
+        break;
+      case 'time':
+        this.opts.onTimeBonus?.(POWER_UP_RULES.timeBonusSec);
+        message = `⏰ 雙方時間 +${POWER_UP_RULES.timeBonusSec} 秒！`;
+        break;
+      case 'double':
+        this.doubleSec = POWER_UP_RULES.doubleSec;
+        message = `✨ ${POWER_UP_RULES.doubleSec} 秒內得分 ×2！`;
+        break;
+      case 'shield':
+        this.shield = true;
+        message = '🛡️ 護盾上身，撈錯一次不扣分！';
+        break;
+      case 'sweep': {
+        const wrongFish = this.fishes.filter((f) => f.alive && f.kind !== 'item' && !f.isCorrect);
+        const swept = pickSweepTargets(wrongFish, POWER_UP_RULES.sweepCount);
+        for (const f of swept) {
+          f.alive = false;
+          this.scene.remove(f.mesh);
+          this.spawnSplash(f.pos, 0xc4b5fd, 9);
+          spawnFloatingText3D(this.scene, this.floatingTexts, f.pos, '💨', '#ddd6fe');
+        }
+        message = `🧹 掃走 ${swept.length} 條錯誤答案魚！`;
+        break;
+      }
+      case 'rush':
+        this.stats = addBonusScore(this.stats, POWER_UP_RULES.rushBonus);
+        this.opts.onRushAttack?.(this.opts.player, POWER_UP_RULES.rushSec);
+        message = `🌊 對手魚池暴衝！+${POWER_UP_RULES.rushBonus} 分`;
+        break;
+      case 'coin':
+        this.stats = addBonusScore(this.stats, POWER_UP_RULES.coinBonus);
+        message = `💰 招財紅包 +${POWER_UP_RULES.coinBonus} 分！`;
+        break;
+    }
+
+    spawnFloatingText3D(this.scene, this.floatingTexts, at, `${def.emoji}${def.label}`, def.color);
+    this.pushFeedback(fromLucky ? `🎁 福袋開出 ${message}` : message, def.color);
+    this.reactTo('powerup', { line: fromLucky ? `福袋開出${def.name}！` : def.catchLine, emoji: def.emoji });
+    this.emitState(true);
+  }
+
+  /** 讓這一池的角色做出反應（也給 DualBattleStage 讓對手池的角色呼叫） */
+  public reactTo(kind: ReactionKind, options: { comboCount?: number; line?: string; emoji?: string } = {}): void {
+    const mood = pickReaction(this.opts.characterId, kind, options);
+    if (this.actor && !this.actor.react(mood)) return;
+    this.mood = mood;
+    this.emitState(true);
+    window.setTimeout(() => {
+      if (this.disposed || this.mood?.id !== mood.id) return;
+      this.mood = null;
+      this.emitState(true);
+    }, reactionHoldSec(kind) * 1000);
+  }
+
+  /** 全場倒數進入最後 10 秒：由 DualBattleStage 通知 */
+  public announceFever(): void {
+    if (this.feverAnnouncedLocal) return;
+    this.feverAnnouncedLocal = true;
+    this.reactTo('fever');
+  }
+
+  public announceStart(): void {
+    this.reactTo('start');
+  }
+
+  public triggerWaveRush(durationSec = WAVE_RUSH_DURATION_SEC, message?: string): void {
     if (this.finished) return;
     this.waveRushRemainingSec = Math.max(this.waveRushRemainingSec, durationSec);
     soundEngine.playPowerUp();
     this.spawnSplash(new THREE.Vector3(0, 0.1, 0), 0xfbbf24, 18);
-    this.pushFeedback(`🌊 對手4連擊！魚兒加速 ${Math.round(durationSec)} 秒！`, '#fbbf24');
+    this.pushFeedback(message ?? `🌊 對手4連擊！魚兒加速 ${Math.round(durationSec)} 秒！`, '#fbbf24');
+    this.reactTo('rival', { emoji: '🌊', line: '哇！浪花來了！' });
     this.emitState(true);
   }
 
@@ -625,17 +790,7 @@ export class DualSinglePondEngine {
     if (nearest.kind === 'item') {
       nearest.alive = false;
       this.scene.remove(nearest.mesh);
-      soundEngine.playPowerUp();
-      this.spawnSplash(nearest.pos, 0x22d3ee, 18);
-      if (nearest.powerUp === 'repair') {
-        this.stats = { ...this.stats, netHp: this.stats.maxNetHp, itemsCaught: this.stats.itemsCaught + 1 };
-        this.pushFeedback('🩹 紙網全修復！', '#34d399');
-      } else {
-        this.freezeRemainingSec = 5.0;
-        this.stats = { ...this.stats, itemsCaught: this.stats.itemsCaught + 1 };
-        this.pushFeedback('❄️ 本池冰凍減速 5 秒！', '#38bdf8');
-      }
-      this.emitState(true);
+      this.collectPowerUp(nearest.powerUp ?? 'coin', nearest.pos);
       return;
     }
 
@@ -667,7 +822,12 @@ export class DualSinglePondEngine {
         isGolden,
         isFever: this.isFever,
       });
-      const gained = this.stats.score - prevScore;
+      let gained = this.stats.score - prevScore;
+      const doubled = this.doubleSec > 0;
+      if (doubled) {
+        this.stats = addBonusScore(this.stats, gained);
+        gained *= 2;
+      }
       const waveAttack = shouldTriggerWaveRush(this.stats.combo);
       soundEngine.playCorrect(this.stats.combo, isGolden);
       this.spawnSplash(nearest.pos, isGolden ? 0xfacc15 : 0x34d399, isGolden ? 24 : 14);
@@ -675,7 +835,7 @@ export class DualSinglePondEngine {
         this.scene,
         this.floatingTexts,
         nearest.pos,
-        isGolden ? `✨+${gained}` : this.isFever ? `🔥+${gained}` : `+${gained}`,
+        isGolden ? `✨+${gained}` : doubled ? `×2 +${gained}` : this.isFever ? `🔥+${gained}` : `+${gained}`,
         isGolden ? '#fde047' : this.isFever ? '#fdba74' : '#4ade80',
       );
       this.pushFeedback(
@@ -686,10 +846,14 @@ export class DualSinglePondEngine {
             : `🎯 +${gained}${this.stats.combo >= 3 ? ` (${this.stats.combo}連擊)` : ''}`,
         waveAttack ? '#fbbf24' : isGolden ? '#facc15' : '#4ade80',
       );
+      this.reactTo(chooseCorrectKind({ isGolden, combo: this.stats.combo, reactionMs }), {
+        comboCount: this.stats.combo,
+      });
       this.emitState(true);
       this.opts.onCorrectCatch(this.opts.player, waveAttack);
     } else {
       if (this.invincibleSec > 0) return;
+      const before = this.stats;
       this.stats = recordAttempt(this.stats, {
         category: this.currentQuestion.category,
         correct: false,
@@ -699,6 +863,19 @@ export class DualSinglePondEngine {
         pickedValue: nearest.value,
         correctAnswer: this.currentQuestion.answer,
       });
+      if (this.shield) {
+        this.stats = absorbWrongWithShield(before, this.stats);
+        this.shield = false;
+        soundEngine.playPowerUp();
+        this.invincibleSec = 0.6;
+        this.spawnSplash(nearest.pos, 0x60a5fa, 12);
+        spawnFloatingText3D(this.scene, this.floatingTexts, nearest.pos, '🛡️ 擋下', '#93c5fd');
+        this.pushFeedback(`🛡️ 護盾擋下！不是 ${nearest.value}`, '#60a5fa');
+        this.reactTo('shield');
+        this.emitState(true);
+        return;
+      }
+      this.opts.onWrongCatch?.(this.opts.player);
       this.shakeTimer = 0.22;
       this.spawnSplash(nearest.pos, 0xf87171, 12);
       spawnFloatingText3D(this.scene, this.floatingTexts, nearest.pos, '❌ -20', '#fb7185');
@@ -706,8 +883,10 @@ export class DualSinglePondEngine {
         soundEngine.playNetBreak();
         this.cooldownSec = 1.5;
         this.invincibleSec = 2.2;
+        this.reactTo('netbreak');
         this.pushFeedback('💥 紙網破了！換新網中...', '#f87171');
       } else {
+        this.reactTo('wrong');
         soundEngine.playWrong();
         this.invincibleSec = 0.6;
         this.pushFeedback(`❌ 不是 ${nearest.value}（-20）`, '#fb7185');
@@ -819,6 +998,8 @@ export class DualSinglePondEngine {
       freezeRemainingSec: Math.max(0, this.freezeRemainingSec),
       waveRushRemainingSec: Math.max(0, this.waveRushRemainingSec),
       feedbacks: this.feedbacks,
+      mood: this.mood,
+      buffs: this.doubleSec > 0 || this.shield ? { doubleSec: Math.max(0, this.doubleSec), shield: this.shield } : NO_BUFFS,
     });
   }
 
@@ -874,6 +1055,13 @@ export class DualSinglePondEngine {
       if (!f.alive) continue;
 
       if (f.kind === 'item') {
+        if (f.itemAge > f.itemLife) {
+          f.alive = false;
+          this.scene.remove(f.mesh);
+          this.spawnSplash(f.pos, 0x94a3b8, 7);
+          continue;
+        }
+        f.mesh.scale.setScalar(itemExpiryPulse(f.itemAge, f.itemLife));
         const d = f.pos.distanceTo(this.netPos);
         if (d < 2.0) {
           f.pos.x = THREE.MathUtils.lerp(f.pos.x, this.netPos.x, 0.055);
@@ -888,6 +1076,7 @@ export class DualSinglePondEngine {
       const vx = f.vel.x * cosT - f.vel.z * sinT;
       const vz = f.vel.x * sinT + f.vel.z * cosT;
       f.vel.set(vx, 0, vz);
+      if (f.kind === 'item') steerItemFish(f, dt);
 
       f.pos.x += f.vel.x * dt * speedFactor;
       f.pos.z += f.vel.z * dt * speedFactor;
@@ -965,6 +1154,7 @@ export class DualSinglePondEngine {
     if (!this.paused && !this.finished) {
       if (this.countdownHold) {
         this.updateFishes(dt * 0.35, elapsedSec);
+        this.actor?.update(dt, elapsedSec);
         this.animateWater(elapsedSec);
         updateMarqueeBulbs(this.marqueeBulbs, elapsedSec, false, false);
         this.renderer.render(this.scene, this.camera);
@@ -974,14 +1164,22 @@ export class DualSinglePondEngine {
       if (this.freezeRemainingSec > 0) this.freezeRemainingSec = Math.max(0, this.freezeRemainingSec - dt);
       if (this.waveRushRemainingSec > 0) this.waveRushRemainingSec = Math.max(0, this.waveRushRemainingSec - dt);
 
+      if (this.doubleSec > 0) this.doubleSec = Math.max(0, this.doubleSec - dt);
+      this.elapsedPlaySec += dt;
+
       this.nextItemSpawnIn -= dt;
       if (this.nextItemSpawnIn <= 0) {
         this.spawnItemFish();
-        this.nextItemSpawnIn = 14 + Math.random() * 5;
+        // 雙池沒有共用的總時間可看，用已經玩了多久來估計進度（以 90 秒為準）
+        this.nextItemSpawnIn = nextItemDelaySec(Math.min(1, this.elapsedPlaySec / 90));
       }
+
+      if (this.actor?.consumeIdle(dt)) this.reactTo('idle');
+      if (!this.isFever) this.feverAnnouncedLocal = false;
 
       this.updateNet(dt);
       this.updateFishes(dt, elapsedSec);
+      this.actor?.update(dt, elapsedSec);
       this.updateParticles(dt);
       this.jumpingFishes = updateJumpingFishes(this.scene, this.jumpingFishes, dt);
       this.floatingTexts = updateFloatingTexts3D(this.scene, this.floatingTexts, dt);
@@ -1015,6 +1213,7 @@ export class DualSinglePondEngine {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver?.disconnect();
+    this.actor?.dispose();
     this.renderer.dispose();
   }
 }

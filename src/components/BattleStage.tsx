@@ -20,7 +20,8 @@ import {
   type GameMode,
 } from '../game/FishPondEngine';
 import { soundEngine } from '../audio/soundEngine';
-import { CharacterAvatar } from './CharacterAvatar';
+import { ReactiveAvatar } from './ReactiveAvatar';
+import type { PlayerBuffs } from '../engine/powerUps';
 
 interface BattleStageProps {
   mode: GameMode;
@@ -106,6 +107,14 @@ export const BattleStage: React.FC<BattleStageProps> = ({
       <span key={i} className={`net-pip ${i < hp ? 'is-full' : 'is-broken'}`} title="紙網耐力" />
     ));
 
+  const renderBuffs = (buffs: PlayerBuffs, right = false) =>
+    buffs.doubleSec > 0 || buffs.shield ? (
+      <div className={`buff-row ${right ? 'buff-row--right' : ''}`}>
+        {buffs.doubleSec > 0 && <span className="buff-pill buff-pill--double">✨ ×2 {Math.ceil(buffs.doubleSec)}s</span>}
+        {buffs.shield && <span className="buff-pill buff-pill--shield">🛡️ 護盾</span>}
+      </div>
+    ) : null;
+
   const bindPad = (player: 1 | 2, dx: number, dy: number) => ({
     onPointerDown: () => engineRef.current?.setVirtualInput(player, dx, dy),
     onPointerUp: () => engineRef.current?.setVirtualInput(player, 0, 0),
@@ -124,7 +133,7 @@ export const BattleStage: React.FC<BattleStageProps> = ({
           <div className="hud-top">
             {/* P1 Status */}
             <div className="player-hud player-hud--p1" style={{ '--p-color': p1Char.themeColor } as React.CSSProperties}>
-              <CharacterAvatar sheetImage={p1Char.sheetImage} name={p1Char.name} className="hud-avatar" />
+              <ReactiveAvatar sheetImage={p1Char.sheetImage} name={p1Char.name} className="hud-avatar" mood={snap.p1Mood} />
               <div className="hud-info">
                 <div className="hud-name-row">
                   <span className="hud-tag">P1</span>
@@ -145,6 +154,7 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                     )}
                   </div>
                 </div>
+                {renderBuffs(snap.p1Buffs)}
               </div>
             </div>
 
@@ -158,6 +168,9 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                   <span className="freeze-pill">
                     <Snowflake size={13} /> 冰凍 {snap.freezeRemainingSec.toFixed(1)}s
                   </span>
+                )}
+                {snap.rushRemainingSec > 0 && snap.freezeRemainingSec <= 0 && (
+                  <span className="wave-pill">🌊 暴衝 {snap.rushRemainingSec.toFixed(1)}s</span>
                 )}
               </div>
               <div className="question-text">{snap.question.prompt}</div>
@@ -185,8 +198,9 @@ export const BattleStage: React.FC<BattleStageProps> = ({
                   </div>
                   <span className="hud-score">{snap.p2.score}</span>
                 </div>
+                {renderBuffs(snap.p2Buffs, true)}
               </div>
-              <CharacterAvatar sheetImage={p2Char.sheetImage} name={p2Char.name} className="hud-avatar" />
+              <ReactiveAvatar sheetImage={p2Char.sheetImage} name={p2Char.name} className="hud-avatar" mood={snap.p2Mood} />
             </div>
           </div>
 

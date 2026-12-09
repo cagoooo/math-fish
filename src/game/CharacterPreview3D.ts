@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { MotionName } from '../data/characterReactions';
+import { MOTION_DURATION, computeMotionPose } from './characterActor';
 
 export class CharacterPreview3D {
   private container: HTMLElement;
@@ -13,7 +15,15 @@ export class CharacterPreview3D {
   private isDragging = false;
   private lastX = 0;
   private targetRotY = 0;
+  private baseRotY = 0;
   private currentGlb = '';
+  private downX = 0;
+  private downY = 0;
+  private downAt = 0;
+  private motion: MotionName = 'none';
+  private motionStart = 0;
+  /** 輕點角色（不是拖曳）時呼叫 */
+  public onPoke: (() => void) | null = null;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -79,6 +89,9 @@ export class CharacterPreview3D {
   private onPointerDown = (e: PointerEvent) => {
     this.isDragging = true;
     this.lastX = e.clientX;
+    this.downX = e.clientX;
+    this.downY = e.clientY;
+    this.downAt = performance.now();
   };
 
   private onPointerMove = (e: PointerEvent) => {
@@ -88,9 +101,19 @@ export class CharacterPreview3D {
     this.targetRotY += dx * 0.014;
   };
 
-  private onPointerUp = () => {
+  private onPointerUp = (e: PointerEvent) => {
+    const wasDragging = this.isDragging;
     this.isDragging = false;
+    // 幾乎沒移動、很快放開 = 輕點，當作戳角色一下
+    const moved = Math.hypot(e.clientX - this.downX, e.clientY - this.downY);
+    if (wasDragging && moved < 6 && performance.now() - this.downAt < 450) this.onPoke?.();
   };
+
+  /** 讓大廳裡的角色做一個動作（跳、轉圈、搖擺…） */
+  public playMotion(motion: MotionName): void {
+    this.motion = motion;
+    this.motionStart = performance.now();
+  }
 
   private onResize = () => {
     if (this.disposed) return;
@@ -148,8 +171,17 @@ export class CharacterPreview3D {
     if (!this.isDragging) {
       this.targetRotY += 0.008;
     }
-    this.modelGroup.rotation.y += (this.targetRotY - this.modelGroup.rotation.y) * 0.14;
-    this.modelGroup.position.y = Math.sin(performance.now() * 0.003) * 0.04;
+    // 先把「拖曳／自轉」的角度追上，再疊上動作姿勢
+    this.baseRotY += (this.targetRotY - this.baseRotY) * 0.14;
+    let pose = computeMotionPose('none', 0);
+    if (this.motion !== 'none') {
+      const t = (performance.now() - this.motionStart) / 1000 / MOTION_DURATION[this.motion];
+      if (t >= 1) this.motion = 'none';
+      else pose = computeMotionPose(this.motion, t);
+    }
+    this.modelGroup.rotation.set(pose.rx, this.baseRotY + pose.ry, pose.rz);
+    this.modelGroup.position.set(pose.dx, Math.sin(performance.now() * 0.003) * 0.04 + pose.dy, 0);
+    this.modelGroup.scale.set(pose.sxz, pose.sy, pose.sxz);
     this.renderer.render(this.scene, this.camera);
   };
 

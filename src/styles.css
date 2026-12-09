@@ -1976,7 +1976,8 @@ button {
 }
 
 @media (max-width: 390px) {
-  .hud-avatar {
+  .hud-avatar,
+  .player-hud .react-avatar {
     display: none;
   }
   .bgm-label {
@@ -2819,4 +2820,298 @@ button {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+/* ==================== 角色表情與動作 ==================== */
+.react-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.react-avatar__face {
+  transform-origin: 50% 90%;
+}
+
+.react-avatar__face--jump { animation: avJump 0.7s ease-out; }
+.react-avatar__face--cheer { animation: avCheer 1.05s ease-in-out; }
+.react-avatar__face--spin { animation: avSpin 0.85s ease-in-out; }
+.react-avatar__face--shake { animation: avShake 0.55s linear; }
+.react-avatar__face--droop { animation: avDroop 1.2s ease-in-out; }
+.react-avatar__face--wiggle { animation: avWiggle 0.8s ease-in-out; }
+.react-avatar__face--pulse { animation: avPulse 0.65s ease-out; }
+.react-avatar__face--dance { animation: avDance 1.4s ease-in-out; }
+
+.mood-badge {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 3;
+  font-size: 1.25rem;
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  animation: badgePop 1.5s ease-out both;
+}
+
+.mood-line {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 4;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.78rem;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  animation: badgePop 1.6s ease-out both;
+}
+
+@keyframes avJump {
+  0% { transform: translateY(0) scale(1.06, 0.92); }
+  30% { transform: translateY(-9px) scale(0.97, 1.06); }
+  60% { transform: translateY(0) scale(1.06, 0.94); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes avCheer {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  20% { transform: translateY(-7px) rotate(-9deg); }
+  40% { transform: translateY(0) rotate(0); }
+  60% { transform: translateY(-7px) rotate(9deg); }
+  80% { transform: translateY(0) rotate(0); }
+}
+@keyframes avSpin {
+  0% { transform: rotateY(0) scale(1); }
+  50% { transform: rotateY(180deg) scale(1.15); }
+  100% { transform: rotateY(360deg) scale(1); }
+}
+@keyframes avShake {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  15% { transform: translateX(-5px) rotate(-8deg); }
+  35% { transform: translateX(5px) rotate(8deg); }
+  55% { transform: translateX(-4px) rotate(-6deg); }
+  75% { transform: translateX(3px) rotate(4deg); }
+}
+@keyframes avDroop {
+  0% { transform: translateY(0) scale(1); filter: none; }
+  30%, 70% { transform: translateY(5px) scale(0.92, 0.9) rotate(-5deg); filter: saturate(0.5) brightness(0.9); }
+  100% { transform: translateY(0) scale(1); filter: none; }
+}
+@keyframes avWiggle {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-7deg); }
+  40% { transform: rotate(7deg); }
+  60% { transform: rotate(-5deg); }
+  80% { transform: rotate(4deg); }
+}
+@keyframes avPulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.22); box-shadow: 0 0 14px 4px rgba(96, 165, 250, 0.8); }
+  100% { transform: scale(1); }
+}
+@keyframes avDance {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  12% { transform: translateY(-8px) rotate(-10deg); }
+  25% { transform: translateY(0) rotate(0); }
+  37% { transform: translateY(-8px) rotate(10deg); }
+  50% { transform: translateY(0) rotate(0); }
+  62% { transform: translateY(-8px) rotate(-10deg); }
+  75% { transform: translateY(0) rotate(0); }
+  87% { transform: translateY(-8px) rotate(10deg); }
+}
+@keyframes badgePop {
+  0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+  14% { transform: scale(1.5) rotate(8deg); opacity: 1; }
+  26% { transform: scale(1) rotate(0); }
+  82% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.7) translateY(-8px); opacity: 0; }
+}
+
+/* 身上的加成：雙倍分數、護盾 */
+.buff-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.buff-row--right {
+  justify-content: flex-end;
+}
+.buff-pill {
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  animation: buffGlow 1.4s ease-in-out infinite;
+}
+.buff-pill--double {
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  color: #451a03;
+}
+.buff-pill--shield {
+  background: linear-gradient(135deg, #93c5fd, #3b82f6);
+  color: #eff6ff;
+}
+@keyframes buffGlow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.25); }
+}
+
+/* 大廳選角：選到的角色會打招呼 */
+.char-speech-slot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  min-height: 70px;
+  padding: 2px 4px 12px;
+}
+.char-speech {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 16px;
+  border: 3px solid var(--speech-accent, #38bdf8);
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.8rem;
+  font-weight: 900;
+  line-height: 1.3;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  animation: speechIn 0.35s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.char-speech::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 13px;
+  height: 13px;
+  background: #ffffff;
+  border-right: 3px solid var(--speech-accent, #38bdf8);
+  border-bottom: 3px solid var(--speech-accent, #38bdf8);
+  transform: translateX(-50%) rotate(45deg);
+}
+.char-speech__emoji {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+@keyframes speechIn {
+  0% { opacity: 0; transform: scale(0.4) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.hero-tile.is-selected,
+.p2-chip.is-selected {
+  animation: tilePop 0.5s ease-out;
+}
+.hero-tile:hover .hero-tile__thumb,
+.p2-chip:hover .p2-chip__img {
+  animation: avWiggle 0.6s ease-in-out;
+}
+@keyframes tilePop {
+  0% { transform: scale(0.94); }
+  45% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+.p2-quote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid var(--speech-accent, #f97316);
+  color: #1e293b;
+  font-size: 0.84rem;
+  font-weight: 800;
+  animation: speechIn2 0.35s ease-out both;
+}
+@keyframes speechIn2 {
+  0% { opacity: 0; transform: translateY(6px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* 結果頁：贏的跳舞、輸的低頭 */
+.versus-card .react-avatar__face {
+  animation-iteration-count: infinite;
+}
+
+/* 道具圖鑑 */
+.item-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.item-chip {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 2px solid var(--item-color, #38bdf8);
+  color: #e2e8f0;
+}
+.item-chip__emoji {
+  font-size: 1.7rem;
+  line-height: 1;
+}
+.item-chip strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #f8fafc;
+}
+.item-chip span {
+  display: block;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-avatar__face,
+  .mood-badge,
+  .buff-pill,
+  .char-speech,
+  .hero-tile.is-selected,
+  .p2-chip.is-selected,
+  .p2-quote {
+    animation: none !important;
+  }
+}
+
+.versus-quote {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #fef3c7;
+  margin-bottom: 2px;
+}
+.versus-card .mood-badge {
+  animation: badgeStay 0.6s ease-out both;
+}
+@keyframes badgeStay {
+  0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+  60% { transform: scale(1.5) rotate(8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+
+.item-grid-title {
+  margin: 16px 0 0;
+  font-size: 0.95rem;
+  color: #fde68a;
 }

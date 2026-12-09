@@ -28,7 +28,8 @@ import {
   type DualPondState,
 } from '../game/DualSinglePondEngine';
 import { soundEngine } from '../audio/soundEngine';
-import { CharacterAvatar } from './CharacterAvatar';
+import { NO_BUFFS } from '../engine/powerUps';
+import { ReactiveAvatar } from './ReactiveAvatar';
 
 interface DualBattleStageProps {
   duelRule: DuelQuestionRule;
@@ -99,10 +100,30 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
         }
       }
 
+      const rivalEngine = scoringPlayer === 1 ? p2EngineRef.current : p1EngineRef.current;
       if (triggerWaveRush) {
-        if (scoringPlayer === 1) p2EngineRef.current?.triggerWaveRush(4.0);
-        else p1EngineRef.current?.triggerWaveRush(4.0);
+        rivalEngine?.triggerWaveRush(4.0);
+      } else if (Math.random() < 0.4) {
+        rivalEngine?.reactTo('rival');
       }
+    };
+
+    const handleWrong = (wrongPlayer: 1 | 2) => {
+      if (finishedRef.current || Math.random() > 0.4) return;
+      (wrongPlayer === 1 ? p2EngineRef.current : p1EngineRef.current)?.reactTo('taunt');
+    };
+
+    // 加時沙漏：兩邊共用的倒數時間增加
+    const handleTimeBonus = (sec: number) => {
+      timeLeftRef.current += sec;
+      lastWholeSec = Math.ceil(timeLeftRef.current);
+      setTimeLeftSec(timeLeftRef.current);
+    };
+
+    // 浪花道具：衝向對手的魚池
+    const handleRushAttack = (fromPlayer: 1 | 2, sec: number) => {
+      const target = fromPlayer === 1 ? p2EngineRef.current : p1EngineRef.current;
+      target?.triggerWaveRush(sec, '🌊 對手的大浪花！魚群暴衝 ' + Math.round(sec) + ' 秒！');
     };
 
     const e1 = new DualSinglePondEngine({
@@ -112,6 +133,13 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
       initialQuestion: firstQ1,
       onStateChange: (s) => setP1State(s),
       onCorrectCatch: handleCorrect,
+      onWrongCatch: handleWrong,
+      onTimeBonus: handleTimeBonus,
+      onRushAttack: handleRushAttack,
+      getRivalNetFull: () => {
+        const st = p2EngineRef.current?.getStats();
+        return !st || st.netHp >= st.maxNetHp;
+      },
     });
     const e2 = new DualSinglePondEngine({
       container: p2HostRef.current,
@@ -120,6 +148,13 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
       initialQuestion: firstQ2,
       onStateChange: (s) => setP2State(s),
       onCorrectCatch: handleCorrect,
+      onWrongCatch: handleWrong,
+      onTimeBonus: handleTimeBonus,
+      onRushAttack: handleRushAttack,
+      getRivalNetFull: () => {
+        const st = p1EngineRef.current?.getStats();
+        return !st || st.netHp >= st.maxNetHp;
+      },
     });
 
     p1EngineRef.current = e1;
@@ -131,6 +166,7 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
 
     let lastTickMs = performance.now();
     let lastWholeSec = Math.ceil(timeLeftRef.current);
+    let feverCalled = false;
     let waitElapsed = 0;
     let cdElapsed = 0;
     let cdActive = true;
@@ -172,6 +208,8 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
           setCountdownText(null);
           e1.setCountdownHold(false);
           e2.setCountdownHold(false);
+          e1.announceStart();
+          e2.announceStart();
         }
         return;
       }
@@ -180,6 +218,13 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
       const isFeverNow = timeLeftRef.current <= 10 && timeLeftRef.current > 0;
       e1.setFever(isFeverNow);
       e2.setFever(isFeverNow);
+      if (isFeverNow && !feverCalled) {
+        feverCalled = true;
+        e1.announceFever();
+        e2.announceFever();
+      } else if (!isFeverNow && timeLeftRef.current > 12) {
+        feverCalled = false;
+      }
       const whole = Math.ceil(timeLeftRef.current);
       if (whole < lastWholeSec) {
         lastWholeSec = whole;
@@ -208,6 +253,11 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
           finished: true,
           countdownText: null,
           isFever: false,
+          rushRemainingSec: 0,
+          p1Mood: null,
+          p2Mood: null,
+          p1Buffs: NO_BUFFS,
+          p2Buffs: NO_BUFFS,
         });
       }
     }, 100);
@@ -277,7 +327,7 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
         <div className="dual-pane-overlay">
           <div className="dual-pane-header">
             <div className="dual-player-chip">
-              <CharacterAvatar sheetImage={charDef.sheetImage} name={charDef.name} className="dual-avatar" />
+              <ReactiveAvatar sheetImage={charDef.sheetImage} name={charDef.name} className="dual-avatar" mood={state.mood} />
               <div className="dual-player-meta">
                 <div className="hud-name-row">
                   <span className={`hud-tag ${player === 2 ? 'hud-tag--p2' : ''}`}>P{player}</span>
@@ -298,6 +348,14 @@ export const DualBattleStage: React.FC<DualBattleStageProps> = ({
                     )}
                   </div>
                 </div>
+                {(state.buffs.doubleSec > 0 || state.buffs.shield) && (
+                  <div className="buff-row">
+                    {state.buffs.doubleSec > 0 && (
+                      <span className="buff-pill buff-pill--double">✨ ×2 {Math.ceil(state.buffs.doubleSec)}s</span>
+                    )}
+                    {state.buffs.shield && <span className="buff-pill buff-pill--shield">🛡️ 護盾</span>}
+                  </div>
+                )}
               </div>
             </div>
 

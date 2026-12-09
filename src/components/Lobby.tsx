@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
@@ -25,6 +25,7 @@ import type { DuelQuestionRule } from '../engine/dualRules';
 import type { CharacterPreview3D } from '../game/CharacterPreview3D';
 import { CharacterAvatar } from './CharacterAvatar';
 import { soundEngine } from '../audio/soundEngine';
+import { pickReaction, reactionHoldSec, type CharMood } from '../data/characterReactions';
 
 interface LobbyProps {
   mode: GameMode;
@@ -87,6 +88,37 @@ export const Lobby: React.FC<LobbyProps> = ({
   const p1Char = getCharacterById(p1CharId);
   const p2Char = getCharacterById(p2CharId);
 
+  // 選角時角色會打招呼：P1 的話跳在 3D 模型上方，P2 / AI 的話出現在選角列下方
+  const [p1Speech, setP1Speech] = useState<CharMood | null>(null);
+  const [p2Speech, setP2Speech] = useState<CharMood | null>(null);
+  const speechTimers = useRef<{ p1?: number; p2?: number }>({});
+
+  const sayP1 = useCallback((charId: CharacterId, kind: 'select' | 'poke') => {
+    const mood = pickReaction(charId, kind);
+    setP1Speech(mood);
+    previewEngineRef.current?.playMotion(mood.motion);
+    window.clearTimeout(speechTimers.current.p1);
+    speechTimers.current.p1 = window.setTimeout(() => setP1Speech(null), reactionHoldSec(kind) * 1000);
+  }, []);
+
+  const sayP2 = (charId: CharacterId) => {
+    const mood = pickReaction(charId, 'select');
+    setP2Speech(mood);
+    window.clearTimeout(speechTimers.current.p2);
+    speechTimers.current.p2 = window.setTimeout(() => setP2Speech(null), reactionHoldSec('select') * 1000);
+  };
+
+  const p1CharIdRef = useRef(p1CharId);
+  p1CharIdRef.current = p1CharId;
+
+  useEffect(() => {
+    const timers = speechTimers.current;
+    return () => {
+      window.clearTimeout(timers.p1);
+      window.clearTimeout(timers.p2);
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     let engine: CharacterPreview3D | null = null;
@@ -97,6 +129,11 @@ export const Lobby: React.FC<LobbyProps> = ({
       engine = new PreviewCls(previewContainerRef.current);
       previewEngineRef.current = engine;
       engine.loadCharacter(p1Char.glbPath);
+      engine.onPoke = () => sayP1(p1CharIdRef.current, 'poke');
+      // 進入大廳時，目前選的角色先打聲招呼
+      window.setTimeout(() => {
+        if (active) sayP1(p1CharIdRef.current, 'select');
+      }, 900);
     });
 
     return () => {
@@ -282,8 +319,21 @@ export const Lobby: React.FC<LobbyProps> = ({
             {/* 3D Interactive Preview + P1 Info */}
             <div className="char-stage-wrap">
               <div className="char-3d-box">
+                <div className="char-speech-slot">
+                  {p1Speech && (
+                    <div
+                      key={p1Speech.id}
+                      className="char-speech"
+                      style={{ '--speech-accent': p1Char.themeColor } as React.CSSProperties}
+                      role="status"
+                    >
+                      <span className="char-speech__emoji">{p1Speech.emoji}</span>
+                      <span>{p1Speech.line}</span>
+                    </div>
+                  )}
+                </div>
                 <div ref={previewContainerRef} className="char-3d-canvas" />
-                <span className="drag-hint">↔ 拖曳旋轉檢視 3D 模型</span>
+                <span className="drag-hint">↔ 拖曳旋轉檢視 3D 模型・👆 點一下跟他互動</span>
                 <button
                   type="button"
                   className="sheet-link-btn"
@@ -310,6 +360,7 @@ export const Lobby: React.FC<LobbyProps> = ({
                       onClick={() => {
                         soundEngine.playClick();
                         onP1CharChange(c.id);
+                        sayP1(c.id, 'select');
                       }}
                     >
                       <CharacterAvatar sheetImage={c.sheetImage} name={c.name} className="hero-tile__thumb" />
@@ -336,6 +387,17 @@ export const Lobby: React.FC<LobbyProps> = ({
                 <strong>{p2Char.name}</strong>
                 <small>・{p2Char.passiveTitle}</small>
               </div>
+              {p2Speech && (
+                <div
+                  key={p2Speech.id}
+                  className="p2-quote"
+                  style={{ '--speech-accent': p2Char.themeColor } as React.CSSProperties}
+                  role="status"
+                >
+                  <span>{p2Speech.emoji}</span>
+                  <span>「{p2Speech.line}」</span>
+                </div>
+              )}
               <div className="p2-pills">
                 {CHARACTERS.map((c) => (
                   <button
@@ -347,6 +409,7 @@ export const Lobby: React.FC<LobbyProps> = ({
                     onClick={() => {
                       soundEngine.playClick();
                       onP2CharChange(c.id);
+                      sayP2(c.id);
                     }}
                   >
                     <CharacterAvatar sheetImage={c.sheetImage} name={c.name} className="p2-chip__img" />

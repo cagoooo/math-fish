@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ItemMotion, PowerUpDef } from '../engine/powerUps';
 
 export interface JumpingFishEffect {
   mesh: THREE.Group;
@@ -304,4 +305,82 @@ export function findHitFishId(
     }
   }
   return null;
+}
+
+/**
+ * 道具魚頭上的招牌：用道具自己的顏色與圖示，一眼就分得出是哪一種。
+ */
+export function makePowerUpSprite(def: PowerUpDef, portrait: boolean): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 144);
+    ctx.beginPath();
+    ctx.roundRect(14, 20, 228, 104, 36);
+    ctx.fillStyle = def.color;
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = def.border;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '56px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillText(def.emoji, 70, 74);
+    ctx.font = '900 44px "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(15,23,42,0.55)';
+    ctx.strokeText(def.label, 158, 76);
+    ctx.fillText(def.label, 158, 76);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, fog: false }));
+  sprite.scale.set(portrait ? 1.5 : 1.55, portrait ? 0.85 : 0.88, 1);
+  sprite.renderOrder = 20;
+  return sprite;
+}
+
+export interface ItemSteerState {
+  vel: THREE.Vector3;
+  baseSpeed: number;
+  itemMotion?: ItemMotion;
+  itemAge: number;
+  itemPhase: number;
+}
+
+/**
+ * 道具魚的游法：直線穿越、之字形、繞圈、忽快忽慢的衝刺。
+ * 在魚群正常游動之後呼叫，會直接改寫速度方向。
+ */
+export function steerItemFish(f: ItemSteerState, dt: number): void {
+  f.itemAge += dt;
+  const speed = f.baseSpeed;
+  switch (f.itemMotion) {
+    case 'zigzag':
+      f.vel.set(Math.sign(f.vel.x || 1) * speed * 0.9, 0, Math.sin(f.itemAge * 3.4 + f.itemPhase) * speed * 1.1);
+      break;
+    case 'orbit': {
+      const a = Math.atan2(f.vel.z, f.vel.x) + dt * 1.35;
+      f.vel.set(Math.cos(a) * speed, 0, Math.sin(a) * speed);
+      break;
+    }
+    case 'dash': {
+      const mul = 0.55 + 1.5 * Math.max(0, Math.sin(f.itemAge * 2.2 + f.itemPhase));
+      const a = Math.atan2(f.vel.z, f.vel.x);
+      f.vel.set(Math.cos(a) * speed * mul, 0, Math.sin(a) * speed * mul);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/** 道具魚快離開時閃爍提醒：回傳 0.8～1.15 的縮放倍率，還早就回傳 1 */
+export function itemExpiryPulse(age: number, life: number): number {
+  const left = life - age;
+  if (left > 3) return 1;
+  return 0.97 + Math.sin(age * 16) * 0.18;
 }
